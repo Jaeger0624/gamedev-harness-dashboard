@@ -182,6 +182,13 @@ function statusTone(status) {
   return 'dim'
 }
 
+/** 展开/收起切换（data-open 属性）：必须删除属性而非赋值 undefined——
+ *  dataset 会把 undefined 转成字符串 "undefined"（truthy），CSS [data-open] 仍匹配，导致无法收起。 */
+function toggleOpen(node) {
+  if (node.hasAttribute('data-open')) node.removeAttribute('data-open')
+  else node.setAttribute('data-open', '')
+}
+
 // ---------------------------------------------------------------- view
 
 class HarnessView {
@@ -255,7 +262,10 @@ class HarnessView {
 
   switchTo(id) {
     this.active = id
-    for (const tab of this.tabs.children) tab.dataset.active = tab.dataset.tab === id ? 'true' : undefined
+    for (const tab of this.tabs.children) {
+      if (tab.dataset.tab === id) tab.setAttribute('data-active', '')
+      else tab.removeAttribute('data-active')
+    }
     void this.render()
   }
 
@@ -561,7 +571,7 @@ class HarnessView {
     }
     detail.appendChild(el('pre', 'gdhd-pre', skill.content))
     card.appendChild(detail)
-    card.addEventListener('click', () => { card.dataset.open = card.dataset.open ? undefined : 'true' })
+    card.addEventListener('click', () => toggleOpen(card))
     return card
   }
 
@@ -609,7 +619,7 @@ class HarnessView {
         detail.appendChild(table)
       }
       item.appendChild(detail)
-      item.addEventListener('click', () => { item.dataset.open = item.dataset.open ? undefined : 'true' })
+      item.addEventListener('click', () => toggleOpen(item))
       grid.appendChild(item)
     }
     this.body.appendChild(grid)
@@ -974,7 +984,7 @@ function apply() {
   document.documentElement.removeAttribute(ACTIVE_ATTR)
 
   const view = new HarnessView(() => {
-    entry.dataset.active = undefined
+    entry.removeAttribute('data-active')
     view.setOpen(false)
   })
 
@@ -1145,12 +1155,12 @@ function mountTopbar(view) {
     if (data === null || data.dir === null) return
     if (data.connected) {
       // 已接入：点击打开总控台（与侧边栏入口同路径）。
-      menu.dataset.open = undefined
+      menu.removeAttribute('data-open')
       if (!view.isOpen() && typeof view.setOpen === 'function') view.setOpen(true)
       return
     }
     // 未接入：展开角色选择（防误触：直接点击不执行接入）。
-    menu.dataset.open = menu.dataset.open ? undefined : 'true'
+    toggleOpen(menu)
   })
 
   // 角色选择菜单（防误触：必须先明确角色再确认接入）。
@@ -1161,7 +1171,7 @@ function mountTopbar(view) {
     item.type = 'button'
     item.title = desc
     item.addEventListener('click', async () => {
-      menu.dataset.open = undefined
+      menu.removeAttribute('data-open')
       const title = currentWorkspaceTitle()
       const data = await call('/workspace-context?title=' + encodeURIComponent(title)).catch(() => null)
       if (data === null || data.dir === null) return
