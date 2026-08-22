@@ -1,0 +1,9 @@
+# gamedev-harness-dashboard bundle patch: inserts the dual-face plugin row into
+# the web profile roster. The node half (exports ".") runs in the host process
+# (harness reader, 5 个 harness_* 工具, /api/gamedev-harness routes), and the
+# `dsh.client` declaration in package.json makes the browser half
+# (exports "./client", served at /plugins/gamedev-harness-dashboard/client.js)
+# load in the web GUI.
+- insert:
+    - id: gamedev-harness-dashboard
+      name: gamedev-harness-dashboard

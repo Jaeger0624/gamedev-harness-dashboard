@@ -1,0 +1,46 @@
+{
+  "name": "gamedev-harness-dashboard",
+  "version": "0.1.0",
+  "description": "gamedev-harness 可视化总控台：骨架概览 / 原子浏览器 / 判据浏览器 / 项目画像（侧边栏 Harness 面板），并注册 harness_status 等 5 个只读工具。宿主端读取 ~/.gamedev-harness/，客户端经同源 /api/gamedev-harness 拉取数据。",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/types/index.d.ts",
+  "files": [
+    "lib",
+    "src",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.0-rc <5",
+    "@deepseek-ai/dsh-host-webserver": ">=0.1.0-rc <2",
+    "@deepseek-ai/dsh-tools": ">=0.1.0-rc <2"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "node scripts/build.mjs --check"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime"
+      ],
+      "platform": "web"
+    }
+  }
+}

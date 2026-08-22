@@ -1,0 +1,6 @@
+# Build artifacts and local dependency links (junction-linked from the
+# running dsh runtime tree by scripts/build.mjs — never committed).
+node_modules/
+lib/
+*.log
+grant-acl.log

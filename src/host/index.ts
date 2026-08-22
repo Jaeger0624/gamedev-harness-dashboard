@@ -1,0 +1,284 @@
+/**
+ * gamedev-harness-dashboard — host half.
+ *
+ * 选择性接入 + 持续关注：八个只读/写工具（harness_status / harness_atoms_list /
+ * harness_verdicts_list / harness_projects_list / harness_narrative_latest /
+ * harness_init_project / harness_project_status / harness_forget_project），
+ * 以及 /api/gamedev-harness 路由族（浏览器端同源拉取 + 项目注入写操作）。
+ * 数据源是全局骨架 ~/.gamedev-harness（GAMEDEV_HARNESS_DIR 可覆盖）；
+ * 写入仅发生在「用户主动注入」的项目目录与全局 projects/ 注册表。
+ */
+
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-host-webserver'
+import type { ContentBlock } from '@deepseek-ai/dsh-llm'
+import type { JsonValue } from '@deepseek-ai/dsh-session'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { makeRoutes } from './routes.ts'
+import { readAtoms, readNarrative, readProjects, readStatus, readVerdicts } from './reader.ts'
+import { forgetProject, initProject } from './writer.ts'
+import {
+  listRuns, runCheckpoint, runReview, runStart, runStatus, runWriteback,
+  type ReviewInput, type RunLocator,
+} from './pipeline.ts'
+
+/** Stable cordis plugin name. */
+export const name = 'gamedev-harness-dashboard'
+
+/** Services required before tools/routes can mount. */
+export const inject = ['tools', 'webServer']
+
+/** Reader/writer results are plain data; narrow them to the canonical JsonValue. */
+function toJson(promise: Promise<unknown>): Promise<JsonValue> {
+  return promise as unknown as Promise<JsonValue>
+}
+
+/** Render one canonical JSON value as a text block (pure, replayable). */
+function jsonRender(_args: unknown, value: unknown): ContentBlock[] {
+  return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
+}
+
+const statusTool = defineTool({
+  name: 'harness_status',
+  description: 'gamedev-harness 骨架统计：atoms（认知原语/技能原子）/verdicts/packs/pipelines/projects/decisions 数量、最近更新的文件、已接入项目健康度速览（含回写警示）、叙事链最近 3 条。只读。',
+  parameters: {},
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: () => toJson(readStatus()),
+})
+
+const atomsTool = defineTool({
+  name: 'harness_atoms_list',
+  description: '列出 gamedev-harness 全部技能原子（名称/挂原语/候选或正式状态/演化决策史/完整操作指引原文）、10 个认知原语清单、品类亲和度矩阵（atoms/metrics/_genre-affinity.json）。只读。',
+  parameters: {},
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: () => toJson(readAtoms()),
+})
+
+const verdictsTool = defineTool({
+  name: 'harness_verdicts_list',
+  description: '列出 gamedev-harness 判据库全部判据（内容/适用场景/反面/有效性记录表）。只读。',
+  parameters: {},
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: () => toJson(readVerdicts()),
+})
+
+const projectsTool = defineTool({
+  name: 'harness_projects_list',
+  description: '列出已接入 harness 的项目（project-profile.json 画像：品类/工作目录/原子覆盖配置）＋ 动态健康度（runs 检查点完整性、叙事链回写警示）＋ 可用品类包（packs/）＋ 骨架生长状态（skeleton/）。只读。',
+  parameters: {},
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: () => toJson(readProjects()),
+})
+
+const narrativeTool = defineTool({
+  name: 'harness_narrative_latest',
+  description: '返回 gamedev-harness 叙事链（memory/narrative-chain.md）最近 n 条记录（每条含日期/标题/全文行）。只读。',
+  parameters: {
+    n: { type: 'integer', description: '返回最近 n 条（默认 3，上限 50）' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: (args: { n?: number }) => toJson(readNarrative(args.n ?? 3)),
+})
+
+const initTool = defineTool({
+  name: 'harness_init_project',
+  description: '把选定的游戏项目工作目录「注入」harness（opt-in）：生成 AGENTS.md 运行协议（指向全局骨架）+ .gamedev-harness.json 接入元数据 + runs/ 目录，并在全局骨架 projects/<name>/ 注册 project-profile.json（品类 + 原子覆盖配置）。registerOnly=true 时只注册不生成协议文件。已接入的目录/同名项目会被拒绝（先 harness_forget_project）。',
+  parameters: {
+    dir: { type: 'string', required: true, description: '项目工作目录绝对路径（必须已存在）' },
+    name: { type: 'string', description: '项目名（默认取目录名，只能含字母/数字/下划线/连字符）' },
+    genre: { type: 'string', description: '品类 id（packs/ 下，如 puzzle / strategy-roguelike；缺省 custom）' },
+    coreAdd: { type: 'array', items: { type: 'string' }, description: '核心池新增原子 id 列表' },
+    coreRemove: { type: 'array', items: { type: 'string' }, description: '核心池移除原子 id 列表' },
+    divergentAdd: { type: 'array', items: { type: 'string' }, description: '发散池新增原子 id 列表' },
+    divergentRemove: { type: 'array', items: { type: 'string' }, description: '发散池移除原子 id 列表' },
+    notes: { type: 'string', description: '画像备注（覆盖原因）' },
+    registerOnly: { type: 'boolean', description: '只注册不生成协议文件（项目已有自己的 AGENTS.md）' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  execute: (args: { dir: string; name?: string; genre?: string; coreAdd?: string[]; coreRemove?: string[]; divergentAdd?: string[]; divergentRemove?: string[]; notes?: string; registerOnly?: boolean }) =>
+    toJson(initProject(args)),
+})
+
+/** 单个已接入项目的健康度详情（画像 + runs 检查点 + 回写警示）。 */
+async function projectStatus(project: string): Promise<unknown> {
+  const result = await readProjects()
+  if (!result.ok) return result
+  const entry = result.projects.find(item => item.project === project)
+  if (entry === undefined) return { ok: false, error: '未找到已接入项目: ' + project, root: result.root }
+  const payload: Record<string, unknown> = {
+    ok: true,
+    root: result.root,
+    project: entry.project,
+    profile: entry.profile,
+    health: entry.health,
+  }
+  if (entry.error !== undefined) payload.error = entry.error
+  return payload
+}
+
+const projectStatusTool = defineTool({
+  name: 'harness_project_status',
+  description: '返回单个已接入项目的动态健康度：画像（品类/覆盖配置）、runs/ 检查点完整性（00-fact-sheet…05-review）、最近 run、叙事链回写警示。设计 run 前后查询它来确认项目当前状态。只读。',
+  parameters: {
+    project: { type: 'string', required: true, description: '项目名（projects/ 下注册名）' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: (args: { project: string }) => toJson(projectStatus(args.project)),
+})
+
+const forgetTool = defineTool({
+  name: 'harness_forget_project',
+  description: '移除对某项目的关注：删除全局骨架 projects/<name>/project-profile.json 注册，并把项目内 .gamedev-harness.json 标记为 active:false。不删除项目内任何设计文件。',
+  parameters: {
+    project: { type: 'string', required: true, description: '项目名' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  execute: (args: { project: string }) => toJson(forgetProject(args.project)),
+})
+
+// ---------------------------------------------------------------- run 流转（L2.1）
+
+const runStartTool = defineTool({
+  name: 'harness_run_start',
+  description: '开始一个设计 run（半自动白盒状态机）：建 runs/<日期>-<任务名>/ 目录、写 run-state.json，并返回上下文注入包（task 检测结果 + 流水线阶段/原子清单 + 判据清单 + 叙事链最近 3 条 + 品类包 + 项目画像）。同名 run 已存在时返回断点续跑状态。agent 可自由跳步改序（原子自由排列不受限）。',
+  parameters: {
+    project: { type: 'string', required: true, description: '已接入的项目名' },
+    title: { type: 'string', required: true, description: '任务名（run 目录名的一部分，如 储君系列补强）' },
+    task: { type: 'string', description: 'task 类型：unit-design（默认）/ incubation / design-review / 自定义' },
+    pipeline: { type: 'string', description: '流水线 id（pipelines/ 下，如 card-batch-design）；缺省按 task 映射' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  execute: (args: { project: string; title: string; task?: string; pipeline?: string }) =>
+    toJson(runStart({ project: args.project, title: args.title, task: args.task, pipeline: args.pipeline })),
+})
+
+const runCheckpointTool = defineTool({
+  name: 'harness_run_checkpoint',
+  description: '阶段检查点：验证当前阶段产出文件存在（前缀匹配），推进 run 状态，返回下一阶段提示（原子清单 + 产出格式）。阶段可任意推进/跳步。',
+  parameters: {
+    project: { type: 'string', required: true, description: '项目名' },
+    run: { type: 'string', required: true, description: 'run 目录名（如 2026-08-22-储君系列补强，可传前缀）' },
+    stage: { type: 'string', required: true, description: '阶段 id（如 01-concept）' },
+    note: { type: 'string', description: '检查点备注' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  execute: (args: { project: string; run: string; stage: string; note?: string }) =>
+    toJson(runCheckpoint({ project: args.project, run: args.run }, args.stage, args.note)),
+})
+
+const reviewInputSchema = {
+  scores: {
+    type: 'object', additionalProperties: true, description: '骨架三块评分 { mechanics, player, philosophy, total, notes }',
+  },
+  atoms: {
+    type: 'array', items: { type: 'object', additionalProperties: true }, description: '原子使用记录 [{ id, stage, effect, note }]',
+  },
+  verdicts: {
+    type: 'array', items: { type: 'object', additionalProperties: true }, description: '判据审查 [{ id, result, note }]',
+  },
+  newAtom: {
+    type: 'object', additionalProperties: true, description: '新原子提议 { name, slug, primitive, rationale, audit }',
+  },
+  suggestions: {
+    type: 'array', items: { type: 'string' }, description: '判据修正/骨架修改建议',
+  },
+} as const
+
+const runReviewTool = defineTool({
+  name: 'harness_run_review',
+  description: '阶段 5 回顾：把填写的结构化回顾（三块评分/原子使用记录/判据审查/新原子提议四维审计/修正建议）组装为 05-review.md 写入 run 目录。只写本 run，不动全局。',
+  parameters: {
+    project: { type: 'string', required: true, description: '项目名' },
+    run: { type: 'string', required: true, description: 'run 目录名' },
+    ...reviewInputSchema,
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  execute: (args: { project: string; run: string } & ReviewInput) =>
+    toJson(runReview({ project: args.project, run: args.run }, args)),
+})
+
+const runWritebackTool = defineTool({
+  name: 'harness_run_writeback',
+  description: '回写义务宿主化：把回顾结果回写到全局骨架——叙事链追加条目（做了什么/关键决策/搁置/长出的东西/原子使用明细）、判据有效性记录追加到 verdicts/<判据>.md 表。只追加不覆盖。',
+  parameters: {
+    project: { type: 'string', required: true, description: '项目名' },
+    run: { type: 'string', required: true, description: 'run 目录名' },
+    narrative: {
+      type: 'object', additionalProperties: true,
+      description: '叙事摘要 { summary, decisions[], deferred[], grown[] }',
+    },
+    atoms: {
+      type: 'array', items: { type: 'object', additionalProperties: true }, description: '原子使用明细 [{ id, stage, effect }]',
+    },
+    verdicts: {
+      type: 'array', items: { type: 'object', additionalProperties: true }, description: '判据有效性 [{ id, result, note }]',
+    },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  execute: (args: { project: string; run: string } & ReviewInput) =>
+    toJson(runWriteback({ project: args.project, run: args.run }, args)),
+})
+
+const runStatusTool = defineTool({
+  name: 'harness_run_status',
+  description: '查询一个 run 的当前状态：阶段进度、历史事件、产出文件清单。断点续跑/审计用。',
+  parameters: {
+    project: { type: 'string', required: true, description: '项目名' },
+    run: { type: 'string', required: true, description: 'run 目录名（可传前缀）' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: (args: { project: string; run: string }) => toJson(runStatus({ project: args.project, run: args.run })),
+})
+
+const runsListTool = defineTool({
+  name: 'harness_runs_list',
+  description: '列出项目下全部设计 run 的摘要（目录名、阶段进度、完成态、产出文件清单）。' + runStatusTool.description,
+  parameters: {
+    project: { type: 'string', required: true, description: '项目名' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: (args: { project: string }) => toJson(listRuns(args.project)),
+})
+
+export function apply(ctx: Context): void {
+  // --- tools（可逆：ctx.effect 卸载时注销全部工具）---
+  ctx.effect(() => {
+    const disposers = [
+      ctx.tools.register(statusTool),
+      ctx.tools.register(atomsTool),
+      ctx.tools.register(verdictsTool),
+      ctx.tools.register(projectsTool),
+      ctx.tools.register(narrativeTool),
+      ctx.tools.register(initTool),
+      ctx.tools.register(projectStatusTool),
+      ctx.tools.register(forgetTool),
+      ctx.tools.register(runStartTool),
+      ctx.tools.register(runCheckpointTool),
+      ctx.tools.register(runReviewTool),
+      ctx.tools.register(runWritebackTool),
+      ctx.tools.register(runStatusTool),
+      ctx.tools.register(runsListTool),
+    ]
+    return () => {
+      for (const dispose of disposers) dispose()
+    }
+  }, 'gamedev-harness-dashboard: tools')
+
+  // --- routes（可逆：ctx.effect 卸载时注销全部路由）---
+  ctx.effect(() => {
+    const disposers = makeRoutes().map(route => ctx.webServer.register(route))
+    return () => {
+      for (const dispose of disposers) dispose()
+    }
+  }, 'gamedev-harness-dashboard: routes')
+
+  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：14 个 harness_* 工具 + /api/gamedev-harness（含 run 流转状态机）')
+}

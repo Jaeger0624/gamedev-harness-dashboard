@@ -1,0 +1,873 @@
+/**
+ * gamedev-harness-dashboard — browser half.
+ *
+ * Main-area dashboard (task-board / dsh-ssh precedent): a sidebar entry row
+ * ("Harness 总控台") toggles a full-page view mounted as a direct child of the
+ * conversation column ([data-pane=conversation] / [class*=centerCol]),
+ * mutually exclusive with the task-board and ssh views. Four tabs:
+ *   概览 —— 骨架统计卡片、最近更新、活跃项目、叙事链最近 3 条
+ *   原子 —— 品类亲和度矩阵 + 技能原子列表（可展开完整操作指引）
+ *   判据 —— 判据列表（内容/适用/有效性记录，可展开）
+ *   项目 —— 项目画像（品类 + 原子覆盖配置）
+ * All data flows through the same-origin /api/gamedev-harness route family.
+ *
+ * Plain JS on purpose: the client bundle contract (window.__ModuleLoader__
+ * wrapper) is matched verbatim, and the DOM-only code needs no transpilation.
+ */
+
+window.__ModuleLoader__.load({ id: 'gamedev-harness-dashboard', factory: (require) => {
+'use strict'
+var module = { exports: {} }; var exports = module.exports;
+
+const API = '/api/gamedev-harness'
+const ENTRY_ATTR = 'data-dsh-harness-entry'
+const VIEW_ATTR = 'data-dsh-harness-view'
+const ACTIVE_ATTR = 'data-dsh-harness-active'
+const COLUMN_SELECTOR = '[data-pane="conversation"], [class*="centerCol"]'
+// Sibling plugins' entries (family order decides the row's insertion anchor).
+const FAMILY = '[data-dsh-taskboard-entry], [data-dsh-ssh-entry], [data-dsh-vibe-ops-entry], [data-dsh-harness-entry]'
+
+// ---------------------------------------------------------------- http
+
+async function call(path, body) {
+  const response = await fetch(API + path, body === undefined
+    ? { headers: { accept: 'application/json' } }
+    : { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) })
+  const parsed = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(parsed.error ?? ('HTTP ' + response.status))
+  return parsed
+}
+
+// ---------------------------------------------------------------- styles
+
+// Colors follow the dsh design tokens (--dsw-*, auto light/dark); the
+// fallbacks after each comma only apply if a token is ever renamed.
+const CSS = `
+[data-pane=conversation],[class*=centerCol]{position:relative}
+[${VIEW_ATTR}]{z-index:60;background:var(--dsw-alias-bg-base,#fff);display:none;position:absolute;inset:0;
+  color:var(--dsw-alias-label-primary,#1f2329);
+  font:13px/1.5 var(--dsw-font-family,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif);
+  flex-direction:column;min-width:0;min-height:0}
+html[${ACTIVE_ATTR}]:not([data-dsh-taskboard-active]):not([data-dsh-ssh-active]) [${VIEW_ATTR}]{display:flex}
+html[${ACTIVE_ATTR}]:not([data-dsh-taskboard-active]):not([data-dsh-ssh-active]) [data-pane=conversation]>:not([${VIEW_ATTR}]),
+html[${ACTIVE_ATTR}]:not([data-dsh-taskboard-active]):not([data-dsh-ssh-active]) [class*=centerCol]>:not([${VIEW_ATTR}]){display:none!important}
+
+[${ENTRY_ATTR}]{width:100%;height:32px;color:var(--dsw-alias-label-secondary,#646a73);cursor:pointer;
+  white-space:nowrap;background:none;border:none;border-radius:8px;align-items:center;gap:8px;padding:0 12px;
+  font-size:13px;display:flex}
+[${ENTRY_ATTR}]:hover{background:var(--dsw-specific-sidebar-nav-item-hover,rgba(128,128,128,.14));color:var(--dsw-alias-label-primary,#1f2329)}
+[${ENTRY_ATTR}][data-active]{background:var(--dsw-specific-sidebar-nav-item-active,rgba(43,108,176,.25));color:var(--dsw-alias-label-primary,#1f2329);font-weight:600}
+[${ENTRY_ATTR}] .gdhd-entry-icon{flex:none;justify-content:center;align-items:center;display:inline-flex}
+[${ENTRY_ATTR}] .gdhd-entry-label{text-overflow:ellipsis;overflow:hidden}
+[data-dsh-frame][data-sidebar-collapsed] [${ENTRY_ATTR}]{justify-content:center;width:100%;padding:0}
+[data-dsh-frame][data-sidebar-collapsed] [${ENTRY_ATTR}] .gdhd-entry-label{display:none}
+
+.gdhd-head{flex:none;display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
+.gdhd-title{font-size:16px;font-weight:700;white-space:nowrap;margin:0;flex:1}
+.gdhd-root{color:var(--dsw-alias-label-tertiary,#9aa0ae);font-size:11px;flex:none;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gdhd-back{background:none;border:none;color:var(--dsw-alias-label-secondary,#646a73);cursor:pointer;font:inherit;
+  font-size:12px;padding:4px 10px;border-radius:7px;display:inline-flex;align-items:center;gap:4px;flex:none}
+.gdhd-back:hover{background:var(--dsw-alias-interactive-bg-hover,#f2f3f5);color:var(--dsw-alias-label-primary,#1f2329)}
+.gdhd-iconbtn{background:none;border:none;color:var(--dsw-alias-label-tertiary,#9aa0ae);cursor:pointer;font-size:14px;padding:2px 6px;border-radius:6px;flex:none}
+.gdhd-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,#f2f3f5);color:var(--dsw-alias-label-primary,#1f2329)}
+.gdhd-tabs{flex:none;display:flex;gap:4px;padding:0 14px;border-bottom:1px solid var(--dsw-alias-separator-primary,#e2e4e9)}
+.gdhd-tab{background:none;border:none;border-bottom:2px solid transparent;color:var(--dsw-alias-label-secondary,#646a73);
+  cursor:pointer;font:inherit;font-size:12px;padding:7px 12px;border-radius:6px 6px 0 0}
+.gdhd-tab:hover{background:var(--dsw-alias-interactive-bg-hover,#f2f3f5)}
+.gdhd-tab[data-active]{color:var(--dsw-alias-state-business-primary,#2b6cb0);border-bottom-color:var(--dsw-alias-state-business-primary,#2b6cb0);font-weight:600}
+.gdhd-body{flex:1;min-height:0;overflow-y:auto;padding:12px 16px 24px;display:flex;flex-direction:column;gap:10px}
+.gdhd-empty{color:var(--dsw-alias-label-tertiary,#9aa0ae);text-align:center;padding:20px 0;font-size:12px}
+.gdhd-error{background:var(--dsw-alias-state-error-bg,rgba(229,62,62,.08));color:var(--dsw-alias-state-error-primary,#e53e3e);
+  border:1px solid var(--dsw-alias-state-error-primary,#e53e3e);border-radius:8px;padding:8px 12px;font-size:12px}
+.gdhd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.gdhd-stat{background:var(--dsw-alias-bg-layer-2,#f7f8fa);border:1px solid var(--dsw-alias-border-l2,#e2e4e9);border-radius:10px;padding:8px 10px}
+.gdhd-stat b{display:block;font-size:18px;line-height:1.2}
+.gdhd-stat span{color:var(--dsw-alias-label-secondary,#646a73);font-size:11px}
+.gdhd-card{background:var(--dsw-alias-bg-layer-2,#f7f8fa);border:1px solid var(--dsw-alias-border-l2,#e2e4e9);border-radius:10px;padding:10px 12px}
+.gdhd-section{color:var(--dsw-alias-label-tertiary,#9aa0ae);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin:10px 2px 0}
+.gdhd-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gdhd-name{font-weight:600;flex:1;min-width:120px}
+.gdhd-meta{color:var(--dsw-alias-label-secondary,#646a73);font-size:11px}
+.gdhd-badge{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;line-height:18px;flex:none;white-space:nowrap}
+.gdhd-badge-ok{background:var(--dsw-alias-state-success-primary,#48bb78);color:var(--dsw-alias-label-primary-foreground,#fff)}
+.gdhd-badge-warn{background:var(--dsw-alias-state-warn-primary,#ed8936);color:var(--dsw-alias-label-primary-foreground,#fff)}
+.gdhd-badge-info{background:var(--dsw-alias-state-business-primary,#2b6cb0);color:var(--dsw-alias-label-primary-foreground,#fff)}
+.gdhd-badge-dim{background:var(--dsw-alias-label-tertiary,#9aa0ae);color:var(--dsw-alias-label-primary-foreground,#fff)}
+.gdhd-chip{display:inline-block;border-radius:7px;border:1px solid var(--dsw-alias-border-l1,#d0d3d9);padding:1px 8px;font-size:11px;margin:2px 2px 0 0}
+.gdhd-chip-core{background:var(--dsw-alias-state-success-bg,rgba(72,187,120,.12));border-color:var(--dsw-alias-state-success-primary,#48bb78);color:var(--dsw-alias-state-success-primary,#48bb78)}
+.gdhd-chip-div{background:var(--dsw-alias-state-business-bg,rgba(43,108,176,.12));border-color:var(--dsw-alias-state-business-primary,#2b6cb0);color:var(--dsw-alias-state-business-primary,#2b6cb0)}
+.gdhd-chip-dim{color:var(--dsw-alias-label-tertiary,#9aa0ae)}
+.gdhd-item{border:1px solid var(--dsw-alias-border-l2,#e2e4e9);border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--dsw-alias-bg-base,#fff)}
+.gdhd-item:hover{border-color:var(--dsw-alias-state-business-primary,#2b6cb0)}
+.gdhd-item[data-open]{border-color:var(--dsw-alias-state-business-primary,#2b6cb0)}
+.gdhd-itemline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gdhd-clamp{color:var(--dsw-alias-label-secondary,#646a73);font-size:12px;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gdhd-detail{display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--dsw-alias-border-l1,#d0d3d9)}
+.gdhd-item[data-open] .gdhd-detail{display:block}
+.gdhd-pre{white-space:pre-wrap;word-break:break-word;font:12px/1.6 var(--dsw-font-mono,ui-monospace,Consolas,monospace);
+  color:var(--dsw-alias-label-secondary,#646a73);margin:6px 0 0;max-height:320px;overflow-y:auto}
+.gdhd-table{width:100%;border-collapse:collapse;font-size:11px;margin-top:6px}
+.gdhd-table th,.gdhd-table td{border:1px solid var(--dsw-alias-border-l2,#e2e4e9);padding:3px 6px;text-align:left;color:var(--dsw-alias-label-secondary,#646a73)}
+.gdhd-table th{color:var(--dsw-alias-label-tertiary,#9aa0ae);font-weight:500}
+.gdhd-note{color:var(--dsw-alias-label-tertiary,#9aa0ae);font-size:11px;margin-top:4px}
+.gdhd-overrides{margin-top:6px;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.gdhd-ovline{color:var(--dsw-alias-label-secondary,#646a73)}
+.gdhd-input{background:var(--dsw-alias-bg-base,#fff);border:1px solid var(--dsw-alias-border-l1,#d0d3d9);
+  border-radius:7px;color:var(--dsw-alias-label-primary,#1f2329);padding:5px 8px;font-size:12px;flex:1;min-width:120px;box-sizing:border-box}
+.gdhd-input:focus{outline:none;border-color:var(--dsw-alias-state-business-primary,#2b6cb0)}
+.gdhd-btn{background:var(--dsw-alias-bg-base,#fff);border:1px solid var(--dsw-alias-border-l1,#d0d3d9);
+  color:var(--dsw-alias-label-primary,#1f2329);border-radius:7px;padding:4px 10px;font-size:12px;cursor:pointer;flex:none}
+.gdhd-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,#f2f3f5)}
+.gdhd-primary{background:var(--dsw-alias-button-info-fill,#2b6cb0);border-color:transparent;
+  color:var(--dsw-alias-label-primary-foreground,#fff)}
+.gdhd-primary:hover:not(:disabled){background:var(--dsw-alias-button-info-hover,#3182ce)}
+.gdhd-danger{color:var(--dsw-alias-state-error-primary,#e53e3e)}
+.gdhd-toast{position:absolute;left:16px;right:16px;bottom:16px;background:var(--dsw-alias-state-business-primary,#2b6cb0);
+  color:var(--dsw-alias-label-primary-foreground,#fff);border-radius:8px;padding:8px 12px;font-size:12px;
+  box-shadow:var(--dsw-shadow-lv3,0 4px 16px rgba(0,0,0,.2))}
+`
+
+// ---------------------------------------------------------------- helpers
+
+function el(tag, className, text) {
+  const node = document.createElement(tag)
+  if (className !== undefined) node.className = className
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+function fmtTime(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (v) => String(v).padStart(2, '0')
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
+}
+
+function badge(text, tone) {
+  return el('span', 'gdhd-badge gdhd-badge-' + tone, text)
+}
+
+function chip(text, tone) {
+  return el('span', 'gdhd-chip gdhd-chip-' + (tone ?? 'dim'), text)
+}
+
+function statusTone(status) {
+  if (status === '正式') return 'ok'
+  if (status === '候选') return 'warn'
+  return 'dim'
+}
+
+// ---------------------------------------------------------------- view
+
+class HarnessView {
+  constructor(onBack) {
+    const style = document.createElement('style')
+    style.textContent = CSS
+    document.head.appendChild(style)
+
+    this.view = el('div')
+    this.view.setAttribute(VIEW_ATTR, '')
+
+    const head = el('div', 'gdhd-head')
+    this.back = el('button', 'gdhd-back', '← 返回会话')
+    this.back.type = 'button'
+    this.back.addEventListener('click', () => onBack())
+    head.appendChild(this.back)
+    head.appendChild(el('span', 'gdhd-title', '🛠 Harness 总控台'))
+    this.rootLabel = el('span', 'gdhd-root', '')
+    head.appendChild(this.rootLabel)
+    const refresh = el('button', 'gdhd-iconbtn', '⟳')
+    refresh.title = '刷新'
+    refresh.addEventListener('click', () => void this.refresh())
+    head.appendChild(refresh)
+
+    this.tabs = el('div', 'gdhd-tabs')
+    this.tabDefs = [
+      { id: 'overview', label: '概览' },
+      { id: 'atoms', label: '原子' },
+      { id: 'verdicts', label: '判据' },
+      { id: 'projects', label: '项目' },
+    ]
+    for (const def of this.tabDefs) {
+      const tab = el('button', 'gdhd-tab', def.label)
+      tab.dataset.tab = def.id
+      tab.addEventListener('click', () => this.switchTo(def.id))
+      this.tabs.appendChild(tab)
+    }
+
+    this.body = el('div', 'gdhd-body')
+    this.view.append(head, this.tabs, this.body)
+
+    this.active = 'overview'
+    this.cache = {}
+    this.loading = new Set()
+    // 注入向导草稿
+    this.showInitForm = false
+    this.draft = { dir: '', name: '', genre: '', coreAdd: [], coreRemove: [], divergentAdd: [], divergentRemove: [], notes: '' }
+    this.showRunForm = null
+    this.runDraft = { title: '', task: 'unit-design', pipeline: '' }
+  }
+
+  /** Keep the view mounted as a direct child of the conversation column. */
+  ensureMounted() {
+    const column = document.querySelector(COLUMN_SELECTOR)
+    if (column === null) return
+    if (this.view.parentElement !== column) column.appendChild(this.view)
+  }
+
+  isOpen() {
+    return document.documentElement.hasAttribute(ACTIVE_ATTR)
+  }
+
+  setOpen(open) {
+    const html = document.documentElement
+    if (open) html.setAttribute(ACTIVE_ATTR, '')
+    else html.removeAttribute(ACTIVE_ATTR)
+    if (open) void this.render()
+  }
+
+  switchTo(id) {
+    this.active = id
+    for (const tab of this.tabs.children) tab.dataset.active = tab.dataset.tab === id ? 'true' : undefined
+    void this.render()
+  }
+
+  toast(message, ms = 2600) {
+    const note = el('div', 'gdhd-toast', message)
+    this.view.appendChild(note)
+    window.setTimeout(() => note.remove(), ms)
+  }
+
+  async load(key) {
+    if (this.cache[key] !== undefined || this.loading.has(key)) return this.cache[key]
+    this.loading.add(key)
+    this.body.textContent = ''
+    this.body.appendChild(el('div', 'gdhd-empty', '加载中…'))
+    try {
+      const data = await call('/' + key)
+      if (!data.ok) throw new Error(data.error ?? 'harness 读取失败')
+      if (key === 'status') this.rootLabel.textContent = data.root
+      this.cache[key] = data
+      return data
+    } catch (error) {
+      this.cache[key] = { __error: error.message }
+      return this.cache[key]
+    } finally {
+      this.loading.delete(key)
+    }
+  }
+
+  async refresh() {
+    this.cache = {}
+    this.rootLabel.textContent = ''
+    await this.render()
+  }
+
+  async render() {
+    const key = this.active === 'overview' ? 'status' : this.active
+    const data = await this.load(key)
+    this.body.textContent = ''
+    if (data.__error !== undefined) {
+      this.body.appendChild(el('div', 'gdhd-error', '加载失败：' + data.__error))
+      return
+    }
+    if (this.active === 'overview') this.renderOverview(data)
+    else if (this.active === 'atoms') this.renderAtoms(data)
+    else if (this.active === 'verdicts') this.renderVerdicts(data)
+    else if (this.active === 'projects') this.renderProjects(data)
+  }
+
+  // ---- 概览 ----
+
+  renderOverview(status) {
+    const counts = status.counts
+    const statDefs = [
+      ['认知原语', counts.primitives],
+      ['技能原子', counts.skills],
+      ['判据', counts.verdicts],
+      ['品类包', counts.packs],
+      ['流水线', counts.pipelines],
+      ['项目', counts.projects],
+      ['决策', counts.decisions],
+      ['骨架块', counts.skeletonBlocks],
+    ]
+    const grid = el('div', 'gdhd-grid')
+    for (const [label, value] of statDefs) {
+      const stat = el('div', 'gdhd-stat')
+      stat.appendChild(el('b', undefined, String(value)))
+      stat.appendChild(el('span', undefined, label))
+      grid.appendChild(stat)
+    }
+    this.body.appendChild(grid)
+
+    this.body.appendChild(el('div', 'gdhd-section', '最近更新'))
+    if (status.recentUpdates.length === 0) this.body.appendChild(el('div', 'gdhd-empty', '暂无更新'))
+    for (const item of status.recentUpdates) {
+      const card = el('div', 'gdhd-card')
+      const row = el('div', 'gdhd-row')
+      row.appendChild(el('span', 'gdhd-name', item.path))
+      card.appendChild(row)
+      card.appendChild(el('div', 'gdhd-meta', fmtTime(item.updatedAt)))
+      this.body.appendChild(card)
+    }
+
+    this.body.appendChild(el('div', 'gdhd-section', '已接入项目（' + status.projects.length + '）'))
+    if (status.projects.length === 0) {
+      const empty = el('div', 'gdhd-card')
+      empty.appendChild(el('div', 'gdhd-meta', '尚无已接入项目——到「项目」tab 选择游戏项目工作目录注入 harness（opt-in，其他项目不受影响）'))
+      this.body.appendChild(empty)
+    }
+    for (const project of status.projects) {
+      const card = el('div', 'gdhd-card')
+      const row = el('div', 'gdhd-row')
+      row.appendChild(el('span', 'gdhd-name', project.name))
+      if (project.genre !== '') row.appendChild(chip(project.genre, 'info'))
+      card.appendChild(row)
+      if (project.warn !== null) {
+        card.appendChild(el('div', 'gdhd-error', '⚠ ' + project.warn))
+      } else if (project.latestRun !== null) {
+        card.appendChild(el('div', 'gdhd-meta', '最近 run：' + project.latestRun))
+      } else {
+        card.appendChild(el('div', 'gdhd-meta', '已接入，尚无 run'))
+      }
+      this.body.appendChild(card)
+    }
+
+    this.body.appendChild(el('div', 'gdhd-section', '叙事链最近 ' + status.narrative.length + ' 条'))
+    for (const entry of status.narrative) {
+      const card = el('div', 'gdhd-card')
+      const row = el('div', 'gdhd-row')
+      row.appendChild(el('span', 'gdhd-name', entry.title))
+      row.appendChild(badge(entry.date, 'info'))
+      card.appendChild(row)
+      if (entry.summary !== '') card.appendChild(el('div', 'gdhd-meta', entry.summary))
+      this.body.appendChild(card)
+    }
+  }
+
+  // ---- 原子 ----
+
+  renderAtoms(data) {
+    const genres = Object.keys(data.affinity)
+    if (genres.length > 0) {
+      this.body.appendChild(el('div', 'gdhd-section', '品类亲和度矩阵'))
+      for (const genre of genres) {
+        const m = data.affinity[genre]
+        const card = el('div', 'gdhd-card')
+        const row = el('div', 'gdhd-row')
+        row.appendChild(el('span', 'gdhd-name', genre))
+        card.appendChild(row)
+        if (m.core_atoms.length > 0) {
+          const line = el('div', 'gdhd-row')
+          line.appendChild(el('span', 'gdhd-meta', '核心'))
+          for (const a of m.core_atoms) line.appendChild(chip(a, 'core'))
+          card.appendChild(line)
+        }
+        if (m.divergent_atoms.length > 0) {
+          const line = el('div', 'gdhd-row')
+          line.appendChild(el('span', 'gdhd-meta', '发散'))
+          for (const a of m.divergent_atoms) line.appendChild(chip(a, 'div'))
+          card.appendChild(line)
+        }
+        if (m.dormant_atoms.length > 0) {
+          const line = el('div', 'gdhd-row')
+          line.appendChild(el('span', 'gdhd-meta', '休眠'))
+          for (const a of m.dormant_atoms) line.appendChild(chip(a, 'dim'))
+          card.appendChild(line)
+        }
+        for (const c of m.constraints ?? []) card.appendChild(el('div', 'gdhd-note', '⚠ ' + c))
+        if (m.notes !== undefined) card.appendChild(el('div', 'gdhd-note', m.notes))
+        this.body.appendChild(card)
+      }
+    }
+
+    this.body.appendChild(el('div', 'gdhd-section', '技能原子（' + data.skills.length + '）'))
+    if (data.skills.length === 0) {
+      this.body.appendChild(el('div', 'gdhd-empty', 'atoms/skills/ 下暂无技能原子'))
+      return
+    }
+    for (const skill of data.skills) {
+      const item = el('div', 'gdhd-item')
+      const line = el('div', 'gdhd-itemline')
+      line.appendChild(el('span', 'gdhd-name', skill.title))
+      if (skill.primitive !== '') line.appendChild(chip('挂 ' + skill.primitive.replace(/\.md$/, ''), 'div'))
+      line.appendChild(badge(skill.status, statusTone(skill.status)))
+      if (skill.history.length > 0) line.appendChild(el('span', 'gdhd-meta', '演化 ' + skill.history.length + ' 条'))
+      item.appendChild(line)
+      if (skill.oneLiner !== '') item.appendChild(el('div', 'gdhd-clamp', skill.oneLiner))
+      const detail = el('div', 'gdhd-detail')
+      if (skill.history.length > 0) {
+        detail.appendChild(el('div', 'gdhd-meta', '演化决策史'))
+        for (const h of skill.history) detail.appendChild(el('div', 'gdhd-meta', '· ' + h))
+      }
+      detail.appendChild(el('pre', 'gdhd-pre', skill.content))
+      item.appendChild(detail)
+      item.addEventListener('click', () => { item.dataset.open = item.dataset.open ? undefined : 'true' })
+      this.body.appendChild(item)
+    }
+  }
+
+  // ---- 判据 ----
+
+  renderVerdicts(data) {
+    this.body.appendChild(el('div', 'gdhd-section', '判据库（' + data.verdicts.length + '）'))
+    if (data.verdicts.length === 0) {
+      this.body.appendChild(el('div', 'gdhd-empty', 'verdicts/ 下暂无判据'))
+      return
+    }
+    for (const verdict of data.verdicts) {
+      const item = el('div', 'gdhd-item')
+      const line = el('div', 'gdhd-itemline')
+      line.appendChild(el('span', 'gdhd-name', verdict.title))
+      if (verdict.applies !== '') line.appendChild(chip(verdict.applies, 'info'))
+      line.appendChild(el('span', 'gdhd-meta', '有效性 ' + verdict.effectiveness.length + ' 条'))
+      item.appendChild(line)
+      if (verdict.content !== '') item.appendChild(el('div', 'gdhd-clamp', verdict.content))
+      const detail = el('div', 'gdhd-detail')
+      if (verdict.content !== '') {
+        detail.appendChild(el('div', 'gdhd-meta', '内容'))
+        detail.appendChild(el('pre', 'gdhd-pre', verdict.content))
+      }
+      if (verdict.counter !== '') {
+        detail.appendChild(el('div', 'gdhd-meta', '反面'))
+        detail.appendChild(el('pre', 'gdhd-pre', verdict.counter))
+      }
+      if (verdict.effectiveness.length > 0) {
+        detail.appendChild(el('div', 'gdhd-meta', '有效性记录'))
+        const table = el('table', 'gdhd-table')
+        const head = el('tr')
+        for (const h of ['日期', '项目', '结果', '备注']) head.appendChild(el('th', undefined, h))
+        table.appendChild(head)
+        for (const row of verdict.effectiveness) {
+          const tr = el('tr')
+          tr.appendChild(el('td', undefined, row.date))
+          tr.appendChild(el('td', undefined, row.project))
+          tr.appendChild(el('td', undefined, row.result))
+          tr.appendChild(el('td', undefined, row.note))
+          table.appendChild(tr)
+        }
+        detail.appendChild(table)
+      }
+      item.appendChild(detail)
+      item.addEventListener('click', () => { item.dataset.open = item.dataset.open ? undefined : 'true' })
+      this.body.appendChild(item)
+    }
+  }
+
+  // ---- 项目 ----
+
+  /** 打开注入向导前确保原子列表已缓存（供覆盖配置 chips 使用）。 */
+  async openInitForm() {
+    this.showInitForm = true
+    this.cache.atoms = await this.load('atoms')
+    this.render()
+  }
+
+  toggleChip(setName, id) {
+    const list = this.draft[setName]
+    const index = list.indexOf(id)
+    if (index >= 0) list.splice(index, 1)
+    else list.push(id)
+    this.render()
+  }
+
+  async submitInit() {
+    const dir = this.draft.dir.trim()
+    if (dir === '') { this.toast('请填写项目工作目录'); return }
+    try {
+      const result = await call('/projects/action', {
+        action: 'init',
+        dir,
+        name: this.draft.name.trim() || undefined,
+        genre: this.draft.genre || undefined,
+        coreAdd: this.draft.coreAdd,
+        coreRemove: this.draft.coreRemove,
+        divergentAdd: this.draft.divergentAdd,
+        divergentRemove: this.draft.divergentRemove,
+        notes: this.draft.notes.trim() || undefined,
+      })
+      if (!result.ok) { this.toast('注入失败：' + result.error); return }
+      this.toast('已注入「' + result.project + '」：' + result.generated.length + ' 项已生成' + (result.skipped.length > 0 ? '，' + result.skipped.length + ' 项已存在跳过' : ''))
+      this.showInitForm = false
+      this.draft = { dir: '', name: '', genre: '', coreAdd: [], coreRemove: [], divergentAdd: [], divergentRemove: [], notes: '' }
+      this.cache.projects = undefined
+      this.cache.status = undefined
+      this.render()
+    } catch (error) {
+      this.toast('注入失败：' + error.message)
+    }
+  }
+
+  async forget(project) {
+    if (!window.confirm('移除对「' + project + '」的关注？\n将删除全局骨架注册，项目内文件不受影响。')) return
+    try {
+      const result = await call('/projects/action', { action: 'forget', project })
+      if (!result.ok) { this.toast('失败：' + result.error); return }
+      this.toast('已移除关注：' + project)
+      this.cache.projects = undefined
+      this.cache.status = undefined
+      this.render()
+    } catch (error) {
+      this.toast('失败：' + error.message)
+    }
+  }
+
+  renderAtomChips(label, setName) {
+    const wrap = el('div', 'gdhd-card')
+    wrap.appendChild(el('div', 'gdhd-meta', label))
+    const row = el('div', 'gdhd-row')
+    const skills = this.cache.atoms?.skills ?? []
+    if (skills.length === 0) {
+      row.appendChild(el('span', 'gdhd-meta', '（原子列表未加载）'))
+    } else {
+      for (const skill of skills) {
+        const c = chip(skill.id, 'div')
+        if (this.draft[setName].includes(skill.id)) c.style.outline = '2px solid var(--dsw-alias-state-business-primary,#2b6cb0)'
+        c.style.cursor = 'pointer'
+        c.addEventListener('click', () => this.toggleChip(setName, skill.id))
+        row.appendChild(c)
+      }
+    }
+    wrap.appendChild(row)
+    return wrap
+  }
+
+  renderInitForm(data) {
+    const form = el('div', 'gdhd-card')
+    const row1 = el('div', 'gdhd-row')
+    const dirInput = el('input', 'gdhd-input'); dirInput.placeholder = '项目工作目录（绝对路径，如 E:\\my-game）'; dirInput.value = this.draft.dir
+    row1.appendChild(dirInput)
+    form.appendChild(row1)
+    const row2 = el('div', 'gdhd-row')
+    const nameInput = el('input', 'gdhd-input'); nameInput.placeholder = '项目名（默认取目录名）'; nameInput.value = this.draft.name
+    nameInput.style.flex = '1'
+    const genreSelect = el('select', 'gdhd-input')
+    const genreOptions = [{ id: '', name: '品类（默认 custom）' }, ...(data.packs ?? [])]
+    for (const pack of genreOptions) {
+      const option = el('option', undefined, pack.name)
+      option.value = pack.id
+      if (pack.id === this.draft.genre) option.selected = true
+      genreSelect.appendChild(option)
+    }
+    row2.appendChild(nameInput)
+    row2.appendChild(genreSelect)
+    form.appendChild(row2)
+    form.appendChild(el('div', 'gdhd-note', '原子覆盖配置（可选，点选切换；不选则按品类包默认）'))
+    form.appendChild(this.renderAtomChips('核心池 +原子', 'coreAdd'))
+    form.appendChild(this.renderAtomChips('核心池 -原子', 'coreRemove'))
+    form.appendChild(this.renderAtomChips('发散池 +原子', 'divergentAdd'))
+    form.appendChild(this.renderAtomChips('发散池 -原子', 'divergentRemove'))
+    const notesInput = el('input', 'gdhd-input'); notesInput.placeholder = '备注（覆盖原因，可选）'; notesInput.value = this.draft.notes
+    form.appendChild(notesInput)
+    const row3 = el('div', 'gdhd-row')
+    const submit = el('button', 'gdhd-btn gdhd-primary', '注入并初始化')
+    submit.type = 'button'
+    submit.addEventListener('click', () => {
+      this.draft.dir = dirInput.value
+      this.draft.name = nameInput.value
+      this.draft.genre = genreSelect.value
+      this.draft.notes = notesInput.value
+      void this.submitInit()
+    })
+    const cancel = el('button', 'gdhd-btn', '取消')
+    cancel.type = 'button'
+    cancel.addEventListener('click', () => { this.showInitForm = false; this.render() })
+    row3.appendChild(submit)
+    row3.appendChild(cancel)
+    form.appendChild(row3)
+    return form
+  }
+
+  async openRunForm(project) {
+    this.showRunForm = project
+    this.runDraft = { title: '', task: 'unit-design', pipeline: '' }
+    await this.render()
+  }
+
+  async submitRunStart() {
+    const draft = this.runDraft
+    const project = this.showRunForm
+    if (draft.title.trim() === '') { this.toast('请填任务名'); return }
+    try {
+      const result = await call('/runs/action', {
+        action: 'start', project, title: draft.title.trim(),
+        task: draft.task || undefined, pipeline: draft.pipeline.trim() || undefined,
+      })
+      if (!result.ok) { this.toast('启动失败：' + result.error); return }
+      this.toast('已启动 run：' + result.run)
+      this.showRunForm = null
+      this.cache.status = undefined
+      this.cache.projects = undefined
+      await this.render()
+    } catch (error) {
+      this.toast('启动失败：' + error.message)
+    }
+  }
+
+  renderRunForm(project, packs) {
+    const form = el('div', 'gdhd-card')
+    form.appendChild(el('div', 'gdhd-meta', '开始新 run：' + project))
+    const title = el('input', 'gdhd-input'); title.placeholder = '任务名（如 储君系列补强）'; title.value = this.runDraft.title
+    form.appendChild(title)
+    const row = el('div', 'gdhd-row')
+    const task = el('select', 'gdhd-input')
+    for (const t of ['unit-design', 'incubation', 'design-review', 'meta']) {
+      const option = el('option', undefined, t)
+      option.value = t
+      if (t === this.runDraft.task) option.selected = true
+      task.appendChild(option)
+    }
+    task.style.flex = '1'
+    const pipeline = el('input', 'gdhd-input'); pipeline.placeholder = '流水线 id（如 card-batch-design，可留空用默认）'; pipeline.value = this.runDraft.pipeline
+    pipeline.style.flex = '1'
+    row.appendChild(task)
+    row.appendChild(pipeline)
+    form.appendChild(row)
+    const actions = el('div', 'gdhd-row')
+    const submit = el('button', 'gdhd-btn gdhd-primary', '启动')
+    submit.type = 'button'
+    submit.addEventListener('click', () => {
+      this.runDraft.title = title.value
+      this.runDraft.task = task.value
+      this.runDraft.pipeline = pipeline.value
+      void this.submitRunStart()
+    })
+    const cancel = el('button', 'gdhd-btn', '取消')
+    cancel.type = 'button'
+    cancel.addEventListener('click', () => { this.showRunForm = null; void this.render() })
+    actions.appendChild(submit)
+    actions.appendChild(cancel)
+    form.appendChild(actions)
+    return form
+  }
+
+  renderRun(project, runData) {
+    const card = el('div', 'gdhd-card')
+    const row = el('div', 'gdhd-itemline')
+    row.appendChild(el('span', 'gdhd-name', runData.name))
+    const s = runData.state
+    if (s === null) row.appendChild(badge('无状态', 'warn'))
+    else if (s.completed) row.appendChild(badge('已完成', 'ok'))
+    else if (s.stage !== null) row.appendChild(badge('阶段 ' + s.stage, 'info'))
+    else row.appendChild(badge('未开始', 'warn'))
+    card.appendChild(row)
+    if (s !== null) {
+      const total = s.stages.length
+      const idx = s.stage ? s.stages.findIndex(x => x.id === s.stage) : 0
+      card.appendChild(el('div', 'gdhd-meta', s.task + ' · ' + s.pipeline + ' · ' + (idx >= 0 ? (idx + 1) + '/' + total : total + ' 阶段')))
+      const last = s.history.length > 0 ? s.history[s.history.length - 1] : null
+      const files = runData.files.filter(f => /\.(md|json)$/.test(f)).length
+      card.appendChild(el('div', 'gdhd-meta', '产出 ' + files + ' 个文件｜最近：' + (last ? last.stage + '（' + last.event + '）' : '—')))
+    }
+    return card
+  }
+
+  async loadRunsInto(project, container) {
+    container.textContent = ''
+    try {
+      const data = await call('/runs?project=' + encodeURIComponent(project))
+      if (!data.ok) { container.appendChild(el('div', 'gdhd-meta', '读取失败：' + data.error)); return }
+      if (data.runs.length === 0) { container.appendChild(el('div', 'gdhd-meta', '尚无 run——点「+ 开始新 run」')) ; return }
+      for (const run of data.runs) container.appendChild(this.renderRun(project, run))
+    } catch (error) {
+      container.appendChild(el('div', 'gdhd-meta', '读取失败：' + error.message))
+    }
+  }
+
+  renderProjects(data) {
+    const headRow = el('div', 'gdhd-row')
+    headRow.appendChild(el('span', 'gdhd-name', '项目存档（' + data.projects.length + '）'))
+    const addButton = el('button', 'gdhd-btn gdhd-primary', this.showInitForm ? '收起向导' : '+ 注入新项目')
+    addButton.type = 'button'
+    addButton.addEventListener('click', () => {
+      if (this.showInitForm) this.showInitForm = false
+      else void this.openInitForm()
+    })
+    headRow.appendChild(addButton)
+    this.body.appendChild(headRow)
+    this.body.appendChild(el('div', 'gdhd-note', '选择性地把游戏项目工作目录接入 harness：生成 AGENTS.md 运行协议 + runs/ + 全局注册。未注入的项目不受影响。'))
+
+    if (this.showInitForm) this.body.appendChild(this.renderInitForm(data))
+
+    if (data.projects.length === 0) {
+      this.body.appendChild(el('div', 'gdhd-empty', '尚无已接入项目'))
+      return
+    }
+    for (const entry of data.projects) {
+      const card = el('div', 'gdhd-card')
+      const line = el('div', 'gdhd-itemline')
+      line.appendChild(el('span', 'gdhd-name', entry.project))
+      if (entry.profile !== null && entry.profile.genre !== undefined) line.appendChild(chip(entry.profile.genre, 'info'))
+      if (entry.error !== undefined) line.appendChild(badge(entry.error, 'warn'))
+      const forgetButton = el('button', 'gdhd-btn gdhd-danger', '移除关注')
+      forgetButton.type = 'button'
+      forgetButton.addEventListener('click', () => void this.forget(entry.project))
+      line.appendChild(forgetButton)
+      const runButton = el('button', 'gdhd-btn', '+ 开始新 run')
+      runButton.type = 'button'
+      runButton.addEventListener('click', () => void this.openRunForm(entry.project))
+      line.appendChild(runButton)
+      card.appendChild(line)
+
+      const health = entry.health
+      if (health !== null) {
+        const meta = []
+        meta.push(health.runs + ' 个 run')
+        if (health.latestRun !== null) meta.push('最近：' + health.latestRun)
+        card.appendChild(el('div', 'gdhd-meta', meta.join(' · ')))
+        if (health.writebackWarn !== null) card.appendChild(el('div', 'gdhd-error', '⚠ ' + health.writebackWarn))
+        if (health.latestRun !== null) {
+          if (health.missingStages.length === 0) {
+            card.appendChild(el('div', 'gdhd-meta', '✓ 最新 run 检查点首尾阶段齐全'))
+          } else {
+            card.appendChild(el('div', 'gdhd-error', '⚠ 最新 run 缺检查点：' + health.missingStages.join('、')))
+          }
+        }
+      } else if (entry.profile !== null) {
+        card.appendChild(el('div', 'gdhd-meta', '未记录工作目录（dir 缺失），跳过健康度扫描'))
+      }
+
+      const profile = entry.profile
+      if (profile !== null && profile.overrides !== undefined) {
+        const overrides = profile.overrides
+        const wrap = el('div', 'gdhd-overrides')
+        const show = (label, list, tone) => {
+          if (list === undefined || list.length === 0) return
+          const row = el('div', 'gdhd-ovline')
+          row.appendChild(el('span', undefined, label + '：'))
+          for (const name of list) row.appendChild(chip(name, tone))
+          wrap.appendChild(row)
+        }
+        show('核心 +原子', overrides.core_atoms_add, 'core')
+        show('核心 -原子', overrides.core_atoms_remove, 'dim')
+        show('发散 +原子', overrides.divergent_atoms_add, 'div')
+        show('发散 -原子', overrides.divergent_atoms_remove, 'dim')
+        if (overrides.notes !== undefined && overrides.notes !== '') wrap.appendChild(el('div', 'gdhd-note', overrides.notes))
+        if (wrap.children.length > 0) card.appendChild(wrap)
+      }
+      this.body.appendChild(card)
+
+      // run 生命周期视图（异步填充）。
+      const runsWrap = el('div', 'gdhd-card')
+      this.body.appendChild(runsWrap)
+      void this.loadRunsInto(entry.project, runsWrap)
+      if (this.showRunForm === entry.project) this.body.appendChild(this.renderRunForm(entry.project))
+    }
+
+    this.body.appendChild(el('div', 'gdhd-section', '骨架生长状态'))
+    for (const block of data.skeleton) {
+      const row = el('div', 'gdhd-row')
+      row.appendChild(el('span', 'gdhd-name', block.id))
+      if (block.growing) row.appendChild(badge(block.files + ' 篇', 'ok'))
+      else row.appendChild(badge('待生长', 'warn'))
+      this.body.appendChild(row)
+    }
+  }
+}
+
+// ---------------------------------------------------------------- sidebar entry + mount
+
+const ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="4.6" height="4.6" rx="1"/><rect x="8.9" y="2.5" width="4.6" height="4.6" rx="1"/><rect x="2.5" y="8.9" width="4.6" height="4.6" rx="1"/><rect x="8.9" y="8.9" width="4.6" height="4.6" rx="1"/></svg>'
+
+function sidebarRoot() {
+  const column = document.querySelector('[data-pane="sidebar"], [class*="sidebarCol"]')
+  if (column === null) return undefined
+  const logoOwner = column.querySelector('[class*="logoRow"]')?.parentElement ?? undefined
+  return logoOwner ?? (column.firstElementChild ?? undefined)
+}
+
+function newSessionButton(root) {
+  const nested = root.querySelector('button[class*="newSession"]')
+  if (nested !== null) return nested
+  for (const child of root.children) {
+    if (child.tagName === 'BUTTON') return child
+  }
+  return undefined
+}
+
+function apply() {
+  // Singleton guard: the host may serve this bundle twice (loader-created
+  // fiber + profile bundle entry both advertise dsh.client), and each
+  // execution would mount its own entry + view. Second run no-ops.
+  const w = window
+  if (w.__dshHarnessMounted === true) return
+  w.__dshHarnessMounted = true
+  for (const stale of document.querySelectorAll('[' + ENTRY_ATTR + '], [' + VIEW_ATTR + ']')) stale.remove()
+  document.documentElement.removeAttribute(ACTIVE_ATTR)
+
+  const view = new HarnessView(() => {
+    entry.dataset.active = undefined
+    view.setOpen(false)
+  })
+
+  const entry = document.createElement('button')
+  entry.type = 'button'
+  entry.setAttribute(ENTRY_ATTR, '')
+  entry.setAttribute('data-dsh-plugin', 'gamedev-harness-dashboard')
+  entry.setAttribute('data-dsh-part', 'sidebar-entry')
+  entry.setAttribute('title', 'Harness 总控台：骨架概览 / 原子浏览器 / 判据浏览器 / 项目画像')
+  entry.innerHTML = '<span class="gdhd-entry-icon">' + ICON + '</span><span class="gdhd-entry-label">Harness 总控台</span>'
+  entry.addEventListener('click', () => {
+    const open = !view.isOpen()
+    if (open) entry.dataset.active = 'true'
+    else delete entry.dataset.active
+    view.setOpen(open)
+  })
+
+  let root
+  let placed = false
+
+  const placeEntry = () => {
+    if (root === undefined) return false
+    if (entry.parentElement === root) return true
+    const button = newSessionButton(root)
+    if (button === undefined) return false
+    const row = button.closest('[class*="logoRow"]')
+    const base = (row !== null && row.parentElement === root) ? row : button
+    const family = Array.from(root.children).filter((node) => node instanceof HTMLElement && node.matches(FAMILY))
+    const anchor = family.length > 0 ? family[family.length - 1].nextElementSibling : base.nextElementSibling
+    root.insertBefore(entry, anchor)
+    return true
+  }
+
+  const tryPlace = () => {
+    if (root !== undefined && !root.isConnected) {
+      rootObserver.disconnect()
+      root = undefined
+      placed = false
+    }
+    if (placed) {
+      if (document.body.contains(entry)) return
+      rootObserver.disconnect()
+      root = undefined
+      placed = false
+    }
+    root = root ?? sidebarRoot()
+    if (root === undefined) return
+    placed = placeEntry()
+    if (placed) rootObserver.observe(root, { childList: true, subtree: true })
+  }
+
+  const waitObserver = new MutationObserver(tryPlace)
+  waitObserver.observe(document.body, { childList: true, subtree: true })
+  const rootObserver = new MutationObserver(() => {
+    if (root === undefined || !root.isConnected) {
+      placed = false
+      tryPlace()
+      return
+    }
+    if (!root.contains(entry)) placed = placeEntry()
+  })
+  tryPlace()
+
+  // Keep the view inside the conversation column across React re-renders.
+  const columnObserver = new MutationObserver(() => view.ensureMounted())
+  columnObserver.observe(document.body, { childList: true, subtree: true })
+  view.ensureMounted()
+}
+
+// The browser runner requires the bundle and calls its `apply` export.
+exports.apply = apply
+
+return module.exports; } });

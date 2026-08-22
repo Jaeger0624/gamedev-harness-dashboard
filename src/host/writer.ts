@@ -1,0 +1,235 @@
+/**
+ * gamedev-harness-dashboard — harness project writer.
+ *
+ * Opt-in project bootstrap: 把选定的游戏项目工作目录「注入」harness——
+ * 生成 AGENTS.md 运行协议（指向全局骨架）、.gamedev-harness.json 接入元数据、
+ * runs/ 检查点目录，并在全局骨架 projects/<name>/ 注册 project-profile.json。
+ * 未注入的项目完全不受影响。写入范围：用户指定的项目目录 + $HARNESS/projects。
+ */
+
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { basename, join, resolve } from 'node:path'
+import { harnessRoot } from './reader.ts'
+
+export interface InitOptions {
+  /** 项目工作目录（绝对路径，必须存在）。 */
+  dir: string
+  /** 项目名（默认取目录名）。 */
+  name?: string
+  /** 品类（packs/ 下的品类 id，如 puzzle / strategy-roguelike）。 */
+  genre?: string
+  coreAdd?: string[]
+  coreRemove?: string[]
+  divergentAdd?: string[]
+  divergentRemove?: string[]
+  notes?: string
+  /** 只注册不生成协议文件（项目已有自己的 AGENTS.md 时）。 */
+  registerOnly?: boolean
+}
+
+export interface InitResult {
+  ok: true
+  project: string
+  dir: string
+  genre: string
+  generated: string[]
+  skipped: string[]
+}
+
+export interface WriterFail {
+  ok: false
+  error: string
+}
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await access(file)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 生成项目根目录的 AGENTS.md 运行协议（指向全局骨架）。 */
+function agentsTemplate(opts: { project: string; root: string; genre: string; core: string[]; divergent: string[] }): string {
+  const coreLine = opts.core.length > 0 ? opts.core.join('、') : '（按品类包默认）'
+  const divergentLine = opts.divergent.length > 0 ? opts.divergent.join('、') : '（按品类包默认）'
+  return `# AGENTS.md — ${opts.project} 运行协议
+
+> 本文件由 gamedev-harness-dashboard 生成（接入 harness 的运行时入口）。任何 agent（WorkBuddy / Codex / Claude Code / DSH 等）进入本项目，必须先读本文件，并按本文件定义的协议行动。
+> 全局骨架挂载点：\`${opts.root}\`（以下记作 \`$HARNESS\`）。骨架本体跨项目唯一，判据/原子的评分与演化只发生在全局层。
+
+## 0. 最高原则（不可妥协）
+
+harness 不替你思考。它只改变你出发时的**起点**（记忆/上下文）与**方向**（判据/方法/原子编排）。
+本协议存在的唯一理由：让"按流程走"不依赖执行者的自觉。以下每一步都是义务，不是建议。
+
+## 1. Task 检测（每次接到任务时执行）
+
+| 触发信号（用户意图） | Task 类型 | 进入流水线 |
+|---|---|---|
+| 设计卡牌/单位/遗物/事件等**具体设计单元** | \`unit-design\` | \`$HARNESS/pipelines/card-batch-design.md\` |
+| 探讨玩法/立项/概念孵化/未定方向的发散 | \`incubation\` | \`$HARNESS/pipelines/incubation.md\` |
+| 审查/修改/迭代已有设计产出 | \`design-review\` | 定位原 run 的检查点，从对应阶段续走 |
+| 以上皆非（闲聊/问答/资料查询） | \`free\` | 不走流水线，但仍适用 §3 义务 |
+
+若无法判断：**问用户，不要猜**。Task 判定错误会污染整条流水线的上下文。
+
+## 2. 上下文注入规则（按 task）
+
+**\`unit-design\` / \`design-review\` 必读**（按序）：
+1. 本文件（运行协议）
+2. \`$HARNESS/HARNESS.md\`（总纲与白盒五原理）
+3. \`$HARNESS/memory/narrative-chain.md\` 最近 3 条（记忆流：上次从哪出发）
+4. \`$HARNESS/packs/${opts.genre}/PACK.md\`（原子编排与品类判据）
+5. 流水线文件（阶段与原子清单）
+6. 流水线当前阶段指定的原子文件 \`$HARNESS/atoms/*.md\`、判据文件 \`$HARNESS/verdicts/*.md\`
+
+**明确不读**（上下文腐烂治理）：
+- \`runs/\` 下其他任务的存档（除非当前 task 明确引用）
+- 与当前设计对象无关的品类包
+- 环境原况、磁盘状态等与"当下设计判断"无关的噪音
+
+**\`incubation\` 必读**：本文件、HARNESS.md、narrative-chain.md 最近 3 条。原子池按需发散，不定清单。
+
+## 3. 义务条款（所有非 free task 适用）
+
+1. **检查点义务**：流水线每完成一个阶段，产出文件写入 \`runs/<YYYY-MM-DD>-<任务名>/\`，文件名对齐阶段编号（\`00-fact-sheet\` … \`05-review\`）。禁止跳阶段、禁止合并产出。
+2. **判据挂载义务**：设计初稿中每个关键决策必须挂至少一条 \`$HARNESS/verdicts/\` 判据作为依据；无判据可挂时，在回顾阶段提出新判据候选。
+3. **回写义务**（阶段 5 回顾自检时执行）：
+   - 原子使用记录追加到 \`$HARNESS/memory/narrative-chain.md\` 对应条目的"原子使用明细"段
+   - 判据有效性记录追加到 \`$HARNESS/verdicts/<对应判据>.md\`
+   - 叙事摘要追加到 \`$HARNESS/memory/narrative-chain.md\`（格式见该文件头部）
+4. **事实义务**：设计对象的事实信息（现有机制/卡池/社区共识）必须先检索核实，禁止臆测。检索结论入 \`00-fact-sheet.md\` 并注明来源。
+5. **减法义务**：终稿前必须逐效果自问"删掉它快乐会不会塌"，减法记录入终稿。
+
+## 4. 品类与原子覆盖（本项目画像）
+
+- 品类：\`${opts.genre}\`（包：\`$HARNESS/packs/${opts.genre}/PACK.md\`）
+- 核心原子：${coreLine}
+- 发散原子：${divergentLine}
+- 以全局画像 \`$HARNESS/projects/${opts.project}/project-profile.json\` 为权威；如需调整覆盖，改全局画像并在本段同步。
+
+## 5. 骨架缺口登记（执行中遇到即记录）
+
+- 执行中遇到的骨架缺口（流水线缺失/原子缺失/判据缺失）记录到 \`$HARNESS/reviews/\` 或提出新判据候选，禁止静默绕过。
+
+## 6. 版本纪律
+
+- 本仓库（项目仓）：框架文档 + runs/ 存档，每次 run 完成后提交
+- 全局骨架（\`$HARNESS\`）：每次回写后提交
+- Commit message 遵循 conventional commits（feat/fix/docs/refactor/chore）
+`
+}
+
+/** 把项目目录注入 harness：生成协议文件 + 接入元数据 + runs/ + 全局注册。 */
+export async function initProject(options: InitOptions): Promise<InitResult | WriterFail> {
+  const root = harnessRoot()
+  const dir = resolve(options.dir)
+  const project = (options.name ?? basename(dir)).trim()
+  const genre = (options.genre ?? '').trim() || 'custom'
+
+  if (!await exists(dir)) return { ok: false, error: '目录不存在: ' + dir }
+  if (!/^[A-Za-z0-9_-]+$/.test(project)) return { ok: false, error: '项目名只能包含字母/数字/下划线/连字符: ' + project }
+
+  const profilePath = join(root, 'projects', project, 'project-profile.json')
+  if (await exists(profilePath)) {
+    return { ok: false, error: '全局骨架已注册同名项目（projects/' + project + '）。如需重新接入，先移除关注（harness_forget_project）' }
+  }
+
+  const markerPath = join(dir, '.gamedev-harness.json')
+  if (await exists(markerPath)) {
+    let active = true
+    try {
+      const marker = JSON.parse(await readFile(markerPath, 'utf8')) as { active?: boolean }
+      active = marker.active !== false
+    } catch { /* 损坏的标记按 active 处理 */ }
+    if (active) return { ok: false, error: '该目录已接入 harness（.gamedev-harness.json active）。如需重新接入，先移除关注' }
+  }
+
+  const generated: string[] = []
+  const skipped: string[] = []
+  const overrides = {
+    core_atoms_add: options.coreAdd ?? [],
+    core_atoms_remove: options.coreRemove ?? [],
+    divergent_atoms_add: options.divergentAdd ?? [],
+    divergent_atoms_remove: options.divergentRemove ?? [],
+    notes: options.notes ?? '',
+  }
+
+  if (options.registerOnly !== true) {
+    const agentsPath = join(dir, 'AGENTS.md')
+    if (await exists(agentsPath)) {
+      skipped.push(agentsPath)
+    } else {
+      await writeFile(agentsPath, agentsTemplate({
+        project,
+        root: root.replaceAll('\\', '/'),
+        genre,
+        core: overrides.core_atoms_add,
+        divergent: overrides.divergent_atoms_add,
+      }), 'utf8')
+      generated.push(agentsPath)
+    }
+  }
+
+  const runsDir = join(dir, 'runs')
+  await mkdir(runsDir, { recursive: true })
+  generated.push(runsDir)
+
+  const marker = {
+    project,
+    dir,
+    genre,
+    harnessRoot: root,
+    active: true,
+    activatedAt: new Date().toISOString(),
+    overrides,
+  }
+  await writeFile(markerPath, JSON.stringify(marker, null, 2) + '\n', 'utf8')
+  generated.push(markerPath)
+
+  const profile = {
+    project,
+    genre,
+    dir,
+    activatedAt: marker.activatedAt,
+    overrides,
+  }
+  await mkdir(join(root, 'projects', project), { recursive: true })
+  await writeFile(profilePath, JSON.stringify(profile, null, 2) + '\n', 'utf8')
+  generated.push(profilePath)
+
+  return { ok: true, project, dir, genre, generated, skipped }
+}
+
+/** 移除对某项目的关注：删全局注册，项目内标记置 active:false（不删项目文件）。 */
+export async function forgetProject(project: string): Promise<{ ok: true; project: string; removed: string[] } | WriterFail> {
+  const root = harnessRoot()
+  const cleaned = project.trim()
+  if (!/^[A-Za-z0-9_-]+$/.test(cleaned)) return { ok: false, error: '项目名不合法: ' + project }
+
+  const profilePath = join(root, 'projects', cleaned, 'project-profile.json')
+  const removed: string[] = []
+
+  let dir: string | undefined
+  try {
+    const profile = JSON.parse(await readFile(profilePath, 'utf8')) as { dir?: string }
+    dir = typeof profile.dir === 'string' ? profile.dir : undefined
+  } catch { /* 无画像也继续 */ }
+
+  await rm(profilePath, { force: true })
+  removed.push(profilePath)
+
+  if (dir !== undefined) {
+    const markerPath = join(dir, '.gamedev-harness.json')
+    try {
+      const marker = JSON.parse(await readFile(markerPath, 'utf8')) as Record<string, unknown>
+      marker.active = false
+      await writeFile(markerPath, JSON.stringify(marker, null, 2) + '\n', 'utf8')
+      removed.push(markerPath)
+    } catch { /* 标记缺失/损坏则跳过 */ }
+  }
+
+  return { ok: true, project: cleaned, removed }
+}
