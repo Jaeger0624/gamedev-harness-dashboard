@@ -7,7 +7,7 @@
  * 未注入的项目完全不受影响。写入范围：用户指定的项目目录 + $HARNESS/projects。
  */
 
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { harnessRoot } from './reader.ts'
 
@@ -286,6 +286,14 @@ export async function forgetProject(project: string): Promise<{ ok: true; projec
 
   await rm(profilePath, { force: true })
   removed.push(profilePath)
+
+  // 卸载即净：profile 删除后 projects/<name>/ 若已空则一并移除，
+  // 否则目录扫描（readProjects）会残留一条「缺少 project-profile.json」的幽灵条目。
+  const projectDir = join(root, 'projects', cleaned)
+  try {
+    await rmdir(projectDir)
+    removed.push(projectDir)
+  } catch { /* 非空（用户放了其他文件）则保留 */ }
 
   if (dir !== undefined) {
     const markerPath = join(dir, '.gamedev-harness.json')
