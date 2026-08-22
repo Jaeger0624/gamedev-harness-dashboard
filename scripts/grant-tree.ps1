@@ -12,11 +12,15 @@ using System.Security.Principal;
 public static class AclRaw {
   public static int Grant(string path, string sid) {
     var identity = new SecurityIdentifier(sid);
-    var rule = new FileSystemAccessRule(identity,
-      FileSystemRights.WriteData | FileSystemRights.AppendData |
-      FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles,
-      InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-      PropagationFlags.None, AccessControlType.Allow);
+    var rights = FileSystemRights.WriteData | FileSystemRights.AppendData |
+      FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles;
+    // Directories take inheritance flags; plain files must use None.
+    var rule = Directory.Exists(path)
+      ? new FileSystemAccessRule(identity, rights,
+          InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+          PropagationFlags.None, AccessControlType.Allow)
+      : new FileSystemAccessRule(identity, rights,
+          InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow);
     if (Directory.Exists(path)) {
       var acl = Directory.GetAccessControl(path);
       acl.AddAccessRule(rule);
