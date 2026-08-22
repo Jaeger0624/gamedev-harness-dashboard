@@ -207,6 +207,8 @@ class HarnessView {
     this.draft = { dir: '', name: '', genre: '', coreAdd: [], coreRemove: [], divergentAdd: [], divergentRemove: [], notes: '' }
     this.showRunForm = null
     this.runDraft = { title: '', task: 'unit-design', pipeline: '' }
+    this.recallQuery = ''
+    this.recallState = null
   }
 
   /** Keep the view mounted as a direct child of the conversation column. */
@@ -280,7 +282,58 @@ class HarnessView {
 
   // ---- 概览 ----
 
+  async searchRecall(query) {
+    if (query.trim() === '') { this.recallState = null; return }
+    try {
+      const data = await call('/recall?q=' + encodeURIComponent(query.trim()) + '&limit=6')
+      this.recallState = data
+    } catch (error) {
+      this.recallState = { ok: false, error: error.message, hits: [] }
+    }
+    void this.render()
+  }
+
+  renderRecallResults() {
+    const state = this.recallState
+    if (state === null || state === undefined) return
+    this.body.appendChild(el('div', 'gdhd-section', '记忆河检索：' + (state.query ?? '') + '（' + state.totalIndexed + ' 段已索引）'))
+    if (state.ok === false || state.hits === undefined) {
+      this.body.appendChild(el('div', 'gdhd-error', '检索失败：' + (state.error ?? '未知错误')))
+      return
+    }
+    if (state.hits.length === 0) {
+      this.body.appendChild(el('div', 'gdhd-empty', '无命中'))
+      return
+    }
+    for (const hit of state.hits) {
+      const card = el('div', 'gdhd-card')
+      const row = el('div', 'gdhd-itemline')
+      row.appendChild(badge(hit.scope, 'info'))
+      row.appendChild(el('span', 'gdhd-meta', hit.path + ' · ' + hit.section + ' · ' + hit.score))
+      card.appendChild(row)
+      card.appendChild(el('div', 'gdhd-meta', hit.excerpt))
+      this.body.appendChild(card)
+    }
+  }
+
   renderOverview(status) {
+    // 记忆河检索框 + 结果区。
+    const searchRow = el('div', 'gdhd-row')
+    const searchInput = el('input', 'gdhd-input')
+    searchInput.placeholder = '检索记忆河（如 失败惩罚 / 卡牌碾压 / 心理模拟）'
+    searchInput.value = this.recallQuery ?? ''
+    const searchBtn = el('button', 'gdhd-btn gdhd-primary', '检索')
+    searchBtn.type = 'button'
+    const doSearch = () => {
+      this.recallQuery = searchInput.value
+      void this.searchRecall(searchInput.value)
+    }
+    searchBtn.addEventListener('click', doSearch)
+    searchInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') doSearch() })
+    searchRow.appendChild(searchInput)
+    searchRow.appendChild(searchBtn)
+    this.body.appendChild(searchRow)
+
     const counts = status.counts
     const statDefs = [
       ['认知原语', counts.primitives],
@@ -344,6 +397,8 @@ class HarnessView {
       if (entry.summary !== '') card.appendChild(el('div', 'gdhd-meta', entry.summary))
       this.body.appendChild(card)
     }
+
+    this.renderRecallResults()
   }
 
   // ---- 原子 ----

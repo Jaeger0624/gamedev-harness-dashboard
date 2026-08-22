@@ -21,6 +21,7 @@ import {
   listRuns, runCheckpoint, runReview, runStart, runStatus, runWriteback,
   type ReviewInput, type RunLocator,
 } from './pipeline.ts'
+import { recall } from './recall.ts'
 
 /** Stable cordis plugin name. */
 export const name = 'gamedev-harness-dashboard'
@@ -248,6 +249,19 @@ const runsListTool = defineTool({
   execute: (args: { project: string }) => toJson(listRuns(args.project)),
 })
 
+const recallTool = defineTool({
+  name: 'harness_recall',
+  description: 'BM25 检索记忆河（双轨检索字面轨）：中文自然语言查询叙事链/判据/原子/决策/reviews/项目画像/run 检查点，返回相关段落（来源路径 + 标题 + 摘要 + 评分）。设计 run 开始前查询"以前怎么想的、踩过什么坑"——记忆流改变起点。',
+  parameters: {
+    query: { type: 'string', required: true, description: '中文自然语言查询（如 失败惩罚 / 卡牌碾压 / 心理模拟）' },
+    limit: { type: 'integer', description: '返回条数（默认 5，上限 30）' },
+    scope: { type: 'string', description: '限定范围：atoms/verdicts/pipelines/packs/memory/decisions/projects/reviews/skeleton/runs（缺省全部）' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: (args: { query: string; limit?: number; scope?: string }) => toJson(recall(args.query, args.limit ?? 5, args.scope)),
+})
+
 export function apply(ctx: Context): void {
   // --- tools（可逆：ctx.effect 卸载时注销全部工具）---
   ctx.effect(() => {
@@ -266,6 +280,7 @@ export function apply(ctx: Context): void {
       ctx.tools.register(runWritebackTool),
       ctx.tools.register(runStatusTool),
       ctx.tools.register(runsListTool),
+      ctx.tools.register(recallTool),
     ]
     return () => {
       for (const dispose of disposers) dispose()
@@ -280,5 +295,5 @@ export function apply(ctx: Context): void {
     }
   }, 'gamedev-harness-dashboard: routes')
 
-  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：14 个 harness_* 工具 + /api/gamedev-harness（含 run 流转状态机）')
+  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：15 个 harness_* 工具 + /api/gamedev-harness（含 run 流转状态机 + BM25 检索）')
 }

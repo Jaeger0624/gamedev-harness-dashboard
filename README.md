@@ -44,6 +44,15 @@ gamedev-harness 的 **选择性接入 + 持续关注** 可视化总控台（DSH 
 
 > 半自动：宿主管状态；agent 始终可跳步、可自定义 stage/原子顺序（视频"原子自由排列"不受限）。
 
+**记忆河检索（双轨检索 · 字面轨）**：
+
+| 工具 | 说明 |
+|---|---|
+| `harness_recall` | BM25 检索记忆河：中文自然语言查询叙事链/判据/原子/决策/reviews/项目画像/run 检查点，返回相关段落（来源路径 + 标题 + 摘要 + 评分）。设计 run 前查"以前怎么想的、踩过什么坑" |
+
+> 零依赖：CJK 字符 bigram 分词 + ASCII 整词 + BM25(k1=1.2, b=0.75) 段落评分；语料 = 全局骨架 + 已接入项目 runs/。
+> 「双轨检索」的向量轨（语义模糊召回）仍未建——AGENTS.md 缺口记录保留。
+
 ## 安装
 
 ```bash
@@ -95,6 +104,7 @@ node scripts/build.mjs          # 产物：lib/index.js（宿主）+ lib/client.
 | `/api/gamedev-harness/verdicts` | GET | 判据库 |
 | `/api/gamedev-harness/projects` | GET | 项目 + 健康度 + 品类包 + 骨架生长 |
 | `/api/gamedev-harness/narrative?n=3` | GET | 叙事链最近 n 条 |
+| `/api/gamedev-harness/recall?q=&limit=&scope=` | GET | BM25 检索记忆河（面板检索框） |
 | `/api/gamedev-harness/runs?project=` | GET | 项目全部 run 摘要（run 生命周期视图） |
 | `/api/gamedev-harness/projects/action` | POST | `{action:'init'|'forget', …}` |
 | `/api/gamedev-harness/runs/action` | POST | `{action:'start'|'checkpoint'|'review'|'writeback'|'status', …}` |

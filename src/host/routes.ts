@@ -8,6 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { isLoopbackRequest } from './loopback.ts'
 import * as harness from './reader.ts'
+import { recall } from './recall.ts'
 import { forgetProject, initProject, type InitOptions } from './writer.ts'
 import {
   listRuns, runCheckpoint, runReview, runStart, runStatus, runWriteback,
@@ -80,6 +81,22 @@ export function makeRoutes(): WebRoute[] {
     { kind: 'exact', path: API_BASE + '/atoms', handler: json(() => harness.readAtoms()) },
     { kind: 'exact', path: API_BASE + '/verdicts', handler: json(() => harness.readVerdicts()) },
     { kind: 'exact', path: API_BASE + '/projects', handler: json(() => harness.readProjects()) },
+    {
+      kind: 'exact',
+      path: API_BASE + '/recall',
+      handler: async (req, res) => {
+        if (!guard(req, res, 'GET')) return
+        const params = typeof req.url === 'string' ? new URL(req.url, 'http://localhost').searchParams : null
+        const query = params?.get('q') ?? ''
+        const limit = Number(params?.get('limit')) || 5
+        const scope = params?.get('scope') ?? undefined
+        try {
+          writeJson(res, 200, await recall(query, limit, scope))
+        } catch (error) {
+          writeJson(res, 500, { error: String(error) })
+        }
+      },
+    },
     {
       kind: 'exact',
       path: API_BASE + '/narrative',
