@@ -286,6 +286,7 @@ export async function runStart(options: RunStartOptions): Promise<Record<string,
 
   const packText = await readText(join(root, 'packs', projectInfo.genre, 'PACK.md'))
   const affinityText = await readText(join(root, 'atoms', 'metrics', '_genre-affinity.json'))
+  const skeletonBrief = await readSkeletonBrief(root)
 
   const verdicts: string[] = []
   if (packText !== null) {
@@ -327,11 +328,13 @@ export async function runStart(options: RunStartOptions): Promise<Record<string,
       root + '/packs/' + projectInfo.genre + '/PACK.md（品类编排）',
       root + '/pipelines/' + pipelineId + '.md（阶段与原子清单）',
       root + '/projects/' + project + '/project-profile.json（项目画像）',
+      root + '/skeleton/' + '（相关块骨架条目——知识层挂载，见注入包 skeleton 字段）',
     ],
     narrative: narrativeBrief,
     pack: packText ?? null,
     affinity: affinityText ?? null,
     verdicts,
+    skeleton: skeletonBrief,
     firstStage: firstStage ?? null,
     allStages: pipeline.stages,
   }
@@ -342,6 +345,7 @@ export async function runStart(options: RunStartOptions): Promise<Record<string,
     + '- 任务：' + task + ' ｜ 流水线：' + pipelineId + '\n'
     + '- 叙事链最近 3 条：\n' + narrativeBrief.map(e => '  - ' + e.date + ' ' + e.title).join('\n') + '\n'
     + '- 注入判据：' + (verdicts.join('、') || '（无）') + '\n'
+    + '- 注入骨架条目：\n' + (skeletonBrief.length > 0 ? skeletonBrief.map(s => '  - ' + s.block + '/' + s.title).join('\n') : '  - （骨架暂无条目）') + '\n'
     + '- 阶段清单：\n' + pipeline.stages.map(s => '  - ' + s.id + ' ' + s.name).join('\n') + '\n',
     'utf8')
 
@@ -569,4 +573,23 @@ export async function listRuns(project: string): Promise<Record<string, unknown>
     runs.push({ name, state, files })
   }
   return { ok: true, project, runs }
+}
+
+// ------------------------------------------------------------------ 骨架摘要（知识层挂载）
+
+/** 骨架条目清单：skeleton/<块>/<条目>.md（跳过 _ 开头），含块名与首行标题。 */
+async function readSkeletonBrief(root: string): Promise<Array<{ block: string; title: string; file: string }>> {
+  const out: Array<{ block: string; title: string; file: string }> = []
+  const blocks = await readdir(join(root, 'skeleton'), { withFileTypes: true }).catch(() => [])
+  for (const b of blocks) {
+    if (!b.isDirectory() || b.name.startsWith('_')) continue
+    const files = await readdir(join(root, 'skeleton', b.name)).catch(() => [])
+    for (const f of files) {
+      if (!f.endsWith('.md') || f.startsWith('_')) continue
+      const text = await readText(join(root, 'skeleton', b.name, f))
+      const title = text?.split(/\r?\n/).find(l => l.startsWith('# '))?.replace(/^#\s+/, '') ?? f
+      out.push({ block: b.name, title, file: b.name + '/' + f })
+    }
+  }
+  return out.sort((a, b) => a.block.localeCompare(b.block) || a.file.localeCompare(b.file))
 }
