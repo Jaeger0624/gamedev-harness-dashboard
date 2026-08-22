@@ -125,6 +125,30 @@ html[${ACTIVE_ATTR}]:not([data-dsh-taskboard-active]):not([data-dsh-ssh-active])
 .gdhd-toast{position:absolute;left:16px;right:16px;bottom:16px;background:var(--dsw-alias-state-business-primary,#2b6cb0);
   color:var(--dsw-alias-label-primary-foreground,#fff);border-radius:8px;padding:8px 12px;font-size:12px;
   box-shadow:var(--dsw-shadow-lv3,0 4px 16px rgba(0,0,0,.2))}
+
+.gdhd-gridcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.gdhd-col-card{background:var(--dsw-alias-bg-layer-2,#f7f8fa);border:1px solid var(--dsw-alias-border-l2,#e2e4e9);
+  border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.gdhd-col-zh{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary,#1f2329)}
+.gdhd-col-en{font-size:11px;color:var(--dsw-alias-label-tertiary,#9aa0ae);
+  font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace)}
+.gdhd-atom-card{border:1px solid var(--dsw-alias-border-l2,#e2e4e9);border-radius:12px;padding:12px 14px;
+  background:var(--dsw-alias-bg-base,#fff);cursor:pointer;display:flex;flex-direction:column;gap:6px;min-width:0;
+  transition:box-shadow .12s,transform .12s,border-color .12s}
+.gdhd-atom-card:hover{border-color:var(--dsw-alias-state-business-primary,#2b6cb0);
+  box-shadow:var(--dsw-shadow-lv2,0 4px 14px rgba(0,0,0,.08));transform:translateY(-1px)}
+.gdhd-atom-card[data-open]{border-color:var(--dsw-alias-state-business-primary,#2b6cb0)}
+.gdhd-atom-card[data-open] .gdhd-detail{display:block}
+.gdhd-atom-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gdhd-atom-name{font-size:14px;font-weight:600;flex:1;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gdhd-atom-slug{font-size:10px;color:var(--dsw-alias-label-tertiary,#9aa0ae);
+  font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace)}
+.gdhd-prim{border-radius:7px;padding:1px 8px;font-size:11px;
+  background:var(--dsw-alias-state-business-bg,rgba(43,108,176,.12));
+  color:var(--dsw-alias-state-business-primary,#2b6cb0);
+  display:inline-flex;align-items:center;gap:4px;flex:none}
+.gdhd-prim-en{font-size:10px;opacity:.65;font-family:var(--dsw-font-mono,ui-monospace,Consolas,monospace)}
 `
 
 // ---------------------------------------------------------------- helpers
@@ -434,6 +458,21 @@ class HarnessView {
   // ---- 原子 ----
 
   renderAtoms(data) {
+    const primById = new Map(data.primitives.map(p => [p.id, p.title]))
+
+    // 认知原语：中英对照陈列（中文为主，英文 slug 辅助）。
+    this.body.appendChild(el('div', 'gdhd-section', '认知原语（' + data.primitives.length + '）· 中英对照'))
+    const primGrid = el('div', 'gdhd-gridcards')
+    for (const p of data.primitives) {
+      const card = el('div', 'gdhd-col-card')
+      card.appendChild(el('span', 'gdhd-col-zh', p.title.replace(/[（(].*$/, '').trim()))
+      card.appendChild(el('span', 'gdhd-col-en', p.id))
+      primGrid.appendChild(card)
+    }
+    this.body.appendChild(primGrid)
+    this.body.appendChild(el('div', 'gdhd-note', '技能原子各挂一个认知原语（GOVERNANCE 铁律：一个原子只能挂一个原语）。'))
+
+    // 品类亲和度矩阵。
     const genres = Object.keys(data.affinity)
     if (genres.length > 0) {
       this.body.appendChild(el('div', 'gdhd-section', '品类亲和度矩阵'))
@@ -446,19 +485,19 @@ class HarnessView {
         if (m.core_atoms.length > 0) {
           const line = el('div', 'gdhd-row')
           line.appendChild(el('span', 'gdhd-meta', '核心'))
-          for (const a of m.core_atoms) line.appendChild(chip(a, 'core'))
+          for (const a of m.core_atoms) line.appendChild(this.atomChip(a, primById, 'core'))
           card.appendChild(line)
         }
         if (m.divergent_atoms.length > 0) {
           const line = el('div', 'gdhd-row')
           line.appendChild(el('span', 'gdhd-meta', '发散'))
-          for (const a of m.divergent_atoms) line.appendChild(chip(a, 'div'))
+          for (const a of m.divergent_atoms) line.appendChild(this.atomChip(a, primById, 'div'))
           card.appendChild(line)
         }
         if (m.dormant_atoms.length > 0) {
           const line = el('div', 'gdhd-row')
           line.appendChild(el('span', 'gdhd-meta', '休眠'))
-          for (const a of m.dormant_atoms) line.appendChild(chip(a, 'dim'))
+          for (const a of m.dormant_atoms) line.appendChild(this.atomChip(a, primById, 'dim'))
           card.appendChild(line)
         }
         for (const c of m.constraints ?? []) card.appendChild(el('div', 'gdhd-note', '⚠ ' + c))
@@ -467,47 +506,82 @@ class HarnessView {
       }
     }
 
+    // 技能原子：陈列化网格卡片。
     this.body.appendChild(el('div', 'gdhd-section', '技能原子（' + data.skills.length + '）'))
     if (data.skills.length === 0) {
       this.body.appendChild(el('div', 'gdhd-empty', 'atoms/skills/ 下暂无技能原子'))
       return
     }
-    for (const skill of data.skills) {
-      const item = el('div', 'gdhd-item')
-      const line = el('div', 'gdhd-itemline')
-      line.appendChild(el('span', 'gdhd-name', skill.title))
-      if (skill.primitive !== '') line.appendChild(chip('挂 ' + skill.primitive.replace(/\.md$/, ''), 'div'))
-      line.appendChild(badge(skill.status, statusTone(skill.status)))
-      if (skill.history.length > 0) line.appendChild(el('span', 'gdhd-meta', '演化 ' + skill.history.length + ' 条'))
-      item.appendChild(line)
-      if (skill.oneLiner !== '') item.appendChild(el('div', 'gdhd-clamp', skill.oneLiner))
-      const detail = el('div', 'gdhd-detail')
-      if (skill.history.length > 0) {
-        detail.appendChild(el('div', 'gdhd-meta', '演化决策史'))
-        for (const h of skill.history) detail.appendChild(el('div', 'gdhd-meta', '· ' + h))
-      }
-      detail.appendChild(el('pre', 'gdhd-pre', skill.content))
-      item.appendChild(detail)
-      item.addEventListener('click', () => { item.dataset.open = item.dataset.open ? undefined : 'true' })
-      this.body.appendChild(item)
+    const grid = el('div', 'gdhd-gridcards')
+    for (const skill of data.skills) grid.appendChild(this.renderAtomCard(skill, primById))
+    this.body.appendChild(grid)
+  }
+
+  /** 原语中文名（剥离括号标注，主显示用）。 */
+  primZhOf(primById, id) {
+    const zh = primById.get(id) ?? id
+    return zh.replace(/[（(].*$/, '').trim()
+  }
+
+  /** 原子 chip：优先显示中文名（从认知原语表查），未知回退 slug。 */
+  atomChip(id, primById, tone) {
+    return chip(this.primZhOf(primById, id), tone)
+  }
+
+  renderAtomCard(skill, primById) {
+    const card = el('div', 'gdhd-atom-card')
+    const head = el('div', 'gdhd-atom-head')
+    // 中文名：剥离「（slug）」与「[状态]」标记。
+    const nameMatch = skill.title.match(/^([^（(]+)/)
+    const zhName = (nameMatch?.[1] ?? skill.title).trim()
+    head.appendChild(el('span', 'gdhd-atom-name', zhName))
+    if (skill.id !== zhName) head.appendChild(el('span', 'gdhd-atom-slug', skill.id))
+    head.appendChild(badge(skill.status, statusTone(skill.status)))
+    card.appendChild(head)
+
+    if (skill.primitive !== '') {
+      const primId = skill.primitive.replace(/\.md$/, '')
+      const primZh = this.primZhOf(primById, primId)
+      const primBadge = el('span', 'gdhd-prim')
+      primBadge.appendChild(document.createTextNode(primZh))
+      if (primZh !== primId) primBadge.appendChild(el('span', 'gdhd-prim-en', primId))
+      const row = el('div', 'gdhd-row')
+      row.appendChild(primBadge)
+      row.appendChild(el('span', 'gdhd-meta', '认知原语'))
+      card.appendChild(row)
     }
+
+    if (skill.oneLiner !== '') card.appendChild(el('div', 'gdhd-clamp', skill.oneLiner))
+    if (skill.history.length > 0) card.appendChild(el('div', 'gdhd-meta', '演化 ' + skill.history.length + ' 条 · 点击展开')).style.textAlign = 'right'
+
+    const detail = el('div', 'gdhd-detail')
+    if (skill.history.length > 0) {
+      detail.appendChild(el('div', 'gdhd-meta', '演化决策史'))
+      for (const h of skill.history) detail.appendChild(el('div', 'gdhd-meta', '· ' + h))
+    }
+    detail.appendChild(el('pre', 'gdhd-pre', skill.content))
+    card.appendChild(detail)
+    card.addEventListener('click', () => { card.dataset.open = card.dataset.open ? undefined : 'true' })
+    return card
   }
 
   // ---- 判据 ----
 
   renderVerdicts(data) {
     this.body.appendChild(el('div', 'gdhd-section', '判据库（' + data.verdicts.length + '）'))
+    this.body.appendChild(el('div', 'gdhd-note', '点击卡片展开内容 / 反面 / 有效性记录。判据 = 判断标准，不是知识陈述。'))
     if (data.verdicts.length === 0) {
       this.body.appendChild(el('div', 'gdhd-empty', 'verdicts/ 下暂无判据'))
       return
     }
+    const grid = el('div', 'gdhd-gridcards')
     for (const verdict of data.verdicts) {
-      const item = el('div', 'gdhd-item')
-      const line = el('div', 'gdhd-itemline')
-      line.appendChild(el('span', 'gdhd-name', verdict.title))
-      if (verdict.applies !== '') line.appendChild(chip(verdict.applies, 'info'))
-      line.appendChild(el('span', 'gdhd-meta', '有效性 ' + verdict.effectiveness.length + ' 条'))
-      item.appendChild(line)
+      const item = el('div', 'gdhd-atom-card')
+      const head = el('div', 'gdhd-atom-head')
+      head.appendChild(el('span', 'gdhd-atom-name', verdict.title))
+      if (verdict.applies !== '') head.appendChild(chip(verdict.applies, 'info'))
+      head.appendChild(el('span', 'gdhd-meta', '有效性 ' + verdict.effectiveness.length + ' 条'))
+      item.appendChild(head)
       if (verdict.content !== '') item.appendChild(el('div', 'gdhd-clamp', verdict.content))
       const detail = el('div', 'gdhd-detail')
       if (verdict.content !== '') {
@@ -536,8 +610,9 @@ class HarnessView {
       }
       item.appendChild(detail)
       item.addEventListener('click', () => { item.dataset.open = item.dataset.open ? undefined : 'true' })
-      this.body.appendChild(item)
+      grid.appendChild(item)
     }
+    this.body.appendChild(grid)
   }
 
   // ---- 项目 ----
