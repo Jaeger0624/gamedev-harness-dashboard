@@ -22,6 +22,7 @@ import {
   type ReviewInput, type RunLocator,
 } from './pipeline.ts'
 import { recall } from './recall.ts'
+import { atomPropose, readScores, verdictPropose, type AtomProposeInput, type VerdictProposeInput } from './grow.ts'
 
 /** Stable cordis plugin name. */
 export const name = 'gamedev-harness-dashboard'
@@ -262,6 +263,47 @@ const recallTool = defineTool({
   execute: (args: { query: string; limit?: number; scope?: string }) => toJson(recall(args.query, args.limit ?? 5, args.scope)),
 })
 
+const atomProposeTool = defineTool({
+  name: 'harness_atom_propose',
+  description: '新原子提议（GOVERNANCE 阶段5固定提问的落地）：四维审计（铁律/最小性/可观测/正交）→ 创建 atoms/skills/<slug>.md（[候选]）+ 初始化 metrics/_INDEX.json 方向信号。审计不完整会拒绝。',
+  parameters: {
+    name: { type: 'string', required: true, description: '原子名称（中文，如 起承转合编排）' },
+    slug: { type: 'string', required: true, description: '英文 slug（小写字母/数字/连字符，如 kishotenketsu）' },
+    primitive: { type: 'string', required: true, description: '唯一挂原语（atoms/ 下原语文件名，如 sequencing）' },
+    oneLiner: { type: 'string', required: true, description: '一句话：这个原子干什么' },
+    instructions: { type: 'string', required: true, description: '操作指引（怎么执行，面向生成而非验证）' },
+    rationale: { type: 'string', required: true, description: '创建理由（为什么值得固化为新原子）' },
+    audits: { type: 'object', additionalProperties: true, description: '四维审计 { ironRule, minimality, observable, orthogonality }' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  execute: (args: AtomProposeInput) => toJson(atomPropose(args)),
+})
+
+const verdictProposeTool = defineTool({
+  name: 'harness_verdict_propose',
+  description: '判据升格：把 run review 里"应升格为全局判据"的建议落地——创建 verdicts/<slug>.md（内容/依据/适用/反面/有效性记录）并更新 verdicts/_FORMAT.md 判据索引表（[候选]）。',
+  parameters: {
+    name: { type: 'string', required: true, description: '判据名称（中文）' },
+    slug: { type: 'string', required: true, description: '英文 slug（小写字母/数字/连字符）' },
+    content: { type: 'string', required: true, description: '一句话可执行的判断标准' },
+    basis: { type: 'string', description: '推导依据（理论/案例/复盘）' },
+    applies: { type: 'string', description: '品类 tag + 场景（如 puzzle / strategy-roguelike）' },
+    counter: { type: 'string', description: '什么情况下该判据会带偏' },
+    evidence: { type: 'string', description: '升格证据（哪个 run/项目验证过）' },
+  },
+  output: { schema: { type: 'json' }, render: jsonRender },
+  execute: (args: VerdictProposeInput) => toJson(verdictPropose(args)),
+})
+
+const scoresTool = defineTool({
+  name: 'harness_scores',
+  description: '评分趋势：解析全部已接入项目 run 的 05-review.md 评分（机制效果/玩家体验/设计哲学/总分），按日期倒序。设计复盘、度量累积（"能比能累积的标尺"）用。只读。',
+  parameters: {},
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: () => toJson(readScores()),
+})
+
 export function apply(ctx: Context): void {
   // --- tools（可逆：ctx.effect 卸载时注销全部工具）---
   ctx.effect(() => {
@@ -281,6 +323,9 @@ export function apply(ctx: Context): void {
       ctx.tools.register(runStatusTool),
       ctx.tools.register(runsListTool),
       ctx.tools.register(recallTool),
+      ctx.tools.register(atomProposeTool),
+      ctx.tools.register(verdictProposeTool),
+      ctx.tools.register(scoresTool),
     ]
     return () => {
       for (const dispose of disposers) dispose()
@@ -295,5 +340,5 @@ export function apply(ctx: Context): void {
     }
   }, 'gamedev-harness-dashboard: routes')
 
-  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：15 个 harness_* 工具 + /api/gamedev-harness（含 run 流转状态机 + BM25 检索）')
+  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：18 个 harness_* 工具 + /api/gamedev-harness（run 流转 + BM25 检索 + 骨架生长）')
 }

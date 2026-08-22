@@ -53,6 +53,14 @@ gamedev-harness 的 **选择性接入 + 持续关注** 可视化总控台（DSH 
 > 零依赖：CJK 字符 bigram 分词 + ASCII 整词 + BM25(k1=1.2, b=0.75) 段落评分；语料 = 全局骨架 + 已接入项目 runs/。
 > 「双轨检索」的向量轨（语义模糊召回）仍未建——AGENTS.md 缺口记录保留。
 
+**L2.2 骨架生长（反馈闭环的工程化）**：
+
+| 工具 | 说明 |
+|---|---|
+| `harness_atom_propose` | 新原子提议（阶段 5 固定提问的落地）：四维审计（铁律/最小性/可观测/正交）→ 创建 atoms/skills/<slug>.md（[候选]）+ 初始化 metrics 方向信号。审计不完整会拒绝 |
+| `harness_verdict_propose` | 判据升格：创建 verdicts/<slug>.md（内容/依据/适用/反面/有效性记录）+ 更新 _FORMAT.md 判据索引（[候选]） |
+| `harness_scores` | 评分趋势：解析全部 run 的 05-review.md（三块 + 总分），按日期倒序——「能比能累积的标尺」 |
+
 ## 安装
 
 ```bash
@@ -105,6 +113,7 @@ node scripts/build.mjs          # 产物：lib/index.js（宿主）+ lib/client.
 | `/api/gamedev-harness/projects` | GET | 项目 + 健康度 + 品类包 + 骨架生长 |
 | `/api/gamedev-harness/narrative?n=3` | GET | 叙事链最近 n 条 |
 | `/api/gamedev-harness/recall?q=&limit=&scope=` | GET | BM25 检索记忆河（面板检索框） |
+| `/api/gamedev-harness/scores` | GET | 评分趋势（面板概览区块） |
 | `/api/gamedev-harness/runs?project=` | GET | 项目全部 run 摘要（run 生命周期视图） |
 | `/api/gamedev-harness/projects/action` | POST | `{action:'init'|'forget', …}` |
 | `/api/gamedev-harness/runs/action` | POST | `{action:'start'|'checkpoint'|'review'|'writeback'|'status', …}` |

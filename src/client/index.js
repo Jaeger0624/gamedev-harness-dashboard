@@ -316,6 +316,31 @@ class HarnessView {
     }
   }
 
+  async loadScoresInto(container) {
+    container.textContent = ''
+    try {
+      const data = await call('/scores')
+      if (!data.ok) { container.appendChild(el('div', 'gdhd-meta', '读取失败：' + data.error)); return }
+      if (data.scores.length === 0) { container.appendChild(el('div', 'gdhd-meta', '尚无评分——完成一次 run 的阶段 5 回顾后出现')); return }
+      for (const s of data.scores.slice(0, 8)) {
+        const card = el('div', 'gdhd-card')
+        const row = el('div', 'gdhd-row')
+        row.appendChild(el('span', 'gdhd-name', s.run))
+        row.appendChild(badge(s.project, 'info'))
+        if (s.total !== null) row.appendChild(badge(s.total + '/10', 'ok'))
+        card.appendChild(row)
+        const parts = []
+        if (s.mechanics !== null) parts.push('机制 ' + s.mechanics)
+        if (s.player !== null) parts.push('体验 ' + s.player)
+        if (s.philosophy !== null) parts.push('哲学 ' + s.philosophy)
+        card.appendChild(el('div', 'gdhd-meta', parts.join(' · ')))
+        container.appendChild(card)
+      }
+    } catch (error) {
+      container.appendChild(el('div', 'gdhd-meta', '读取失败：' + error.message))
+    }
+  }
+
   renderOverview(status) {
     // 记忆河检索框 + 结果区。
     const searchRow = el('div', 'gdhd-row')
@@ -399,6 +424,11 @@ class HarnessView {
     }
 
     this.renderRecallResults()
+
+    this.body.appendChild(el('div', 'gdhd-section', '评分趋势（最近 run）'))
+    const scoresWrap = el('div')
+    this.body.appendChild(scoresWrap)
+    void this.loadScoresInto(scoresWrap)
   }
 
   // ---- 原子 ----
