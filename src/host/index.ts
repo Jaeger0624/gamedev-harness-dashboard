@@ -11,6 +11,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import type {} from '@deepseek-ai/dsh-workspace'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-session'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -28,7 +29,7 @@ import { atomPropose, readScores, verdictPropose, type AtomProposeInput, type Ve
 export const name = 'gamedev-harness-dashboard'
 
 /** Services required before tools/routes can mount. */
-export const inject = ['tools', 'webServer']
+export const inject = ['tools', 'webServer', 'workspaceRegistry']
 
 /** Reader/writer results are plain data; narrow them to the canonical JsonValue. */
 function toJson(promise: Promise<unknown>): Promise<JsonValue> {
@@ -334,7 +335,7 @@ export function apply(ctx: Context): void {
 
   // --- routes（可逆：ctx.effect 卸载时注销全部路由）---
   ctx.effect(() => {
-    const disposers = makeRoutes().map(route => ctx.webServer.register(route))
+    const disposers = makeRoutes(ctx.workspaceRegistry).map(route => ctx.webServer.register(route))
     return () => {
       for (const dispose of disposers) dispose()
     }

@@ -5,6 +5,8 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { isLoopbackRequest } from './loopback.ts'
 import * as harness from './reader.ts'
@@ -66,8 +68,16 @@ function guard(req: IncomingMessage, res: ServerResponse, method: string): boole
   return true
 }
 
+async function readTextSafe(file: string): Promise<string | null> {
+  try {
+    return await readFile(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
 /** Build every /api/gamedev-harness route (GET reads + POST project actions). */
-export function makeRoutes(): WebRoute[] {
+export function makeRoutes(workspaceRegistry?: { list(): Array<{ id: string; path: string; title: string }> }): WebRoute[] {
   const json = (fn: () => Promise<unknown>) => async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (!guard(req, res, 'GET')) return
     try {
@@ -82,6 +92,41 @@ export function makeRoutes(): WebRoute[] {
     { kind: 'exact', path: API_BASE + '/scores', handler: json(() => readScores()) },
     { kind: 'exact', path: API_BASE + '/atoms', handler: json(() => harness.readAtoms()) },
     { kind: 'exact', path: API_BASE + '/verdicts', handler: json(() => harness.readVerdicts()) },
+    {
+      kind: 'exact',
+      path: API_BASE + '/workspace-context',
+      handler: async (req, res) => {
+        if (!guard(req, res, 'GET')) return
+        const title = typeof req.url === 'string' ? new URL(req.url, 'http://localhost').searchParams.get('title') ?? '' : ''
+        try {
+          const workspaces = workspaceRegistry?.list() ?? []
+          // 优先 title 精确匹配，其次 path 尾缀匹配，最后取第一个（工作区列表首个）。
+          const workspace = (title !== ''
+            ? workspaces.find(w => w.title === title)
+              ?? workspaces.find(w => w.path.replaceAll('\\', '/').toLowerCase().endsWith('/' + title.toLowerCase()))
+            : undefined) ?? workspaces[0]
+          if (workspace === undefined) return writeJson(res, 200, { ok: true, dir: null, connected: false, project: null })
+          const dir = workspace.path
+          const markerText = await readTextSafe(join(dir, '.gamedev-harness.json'))
+          let connected = false
+          let project: string | null = null
+          let genre: string | null = null
+          if (markerText !== null) {
+            try {
+              const marker = JSON.parse(markerText) as { active?: boolean; project?: string; genre?: string }
+              if (marker.active !== false) {
+                connected = true
+                project = marker.project ?? null
+                genre = marker.genre ?? null
+              }
+            } catch { /* 损坏标记视为未接入 */ }
+          }
+          writeJson(res, 200, { ok: true, dir, title: workspace.title, connected, project, genre })
+        } catch (error) {
+          writeJson(res, 500, { error: String(error) })
+        }
+      },
+    },
     { kind: 'exact', path: API_BASE + '/projects', handler: json(() => harness.readProjects()) },
     {
       kind: 'exact',

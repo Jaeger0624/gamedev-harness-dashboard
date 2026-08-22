@@ -950,6 +950,146 @@ function apply() {
   const columnObserver = new MutationObserver(() => view.ensureMounted())
   columnObserver.observe(document.body, { childList: true, subtree: true })
   view.ensureMounted()
+
+  mountTopbar(view)
+}
+
+// ---------------------------------------------------------------- topbar 接入按钮
+
+const TOPBAR_ATTR = 'data-dsh-harness-topbar'
+
+const TOPBAR_CSS = `
+[${TOPBAR_ATTR}]{height:26px;border:1px solid var(--dsw-alias-border-l1,#d0d3d9);border-radius:7px;
+  background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-secondary,#646a73);
+  cursor:pointer;font:12px/1 var(--dsw-font-family,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif);
+  padding:0 10px;flex:none;white-space:nowrap;display:inline-flex;align-items:center}
+[${TOPBAR_ATTR}]:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,#f2f3f5);color:var(--dsw-alias-label-primary,#1f2329)}
+[${TOPBAR_ATTR}]:disabled{opacity:.5;cursor:default}
+[${TOPBAR_ATTR}][data-connected]{border-color:var(--dsw-alias-state-success-primary,#48bb78);color:var(--dsw-alias-state-success-primary,#48bb78)}
+[${TOPBAR_ATTR}][data-connected]:hover{background:var(--dsw-alias-state-success-bg,rgba(72,187,120,.12))}
+`
+
+/** 当前工作区标题：hero「选择工作区」按钮文本，或会话头部面包屑首段。 */
+function currentWorkspaceTitle() {
+  const heroBtn = document.querySelector('button[aria-label="选择工作区"], button[aria-label="Choose workspace"]')
+  if (heroBtn !== null) {
+    const text = (heroBtn.textContent ?? '').trim()
+    if (text !== '') return text
+  }
+  const modeBtn = document.querySelector('button[aria-label^="访问模式"], button[aria-label^="Access mode"]')
+  if (modeBtn === null) return ''
+  const header = modeBtn.closest('[class*="Header"], [class*="header"], [class*="titleRow"]')
+  if (header === null) return ''
+  for (const btn of Array.from(header.querySelectorAll('button'))) {
+    const label = btn.getAttribute('aria-label') ?? ''
+    if (/访问模式|access mode|settings|设置/i.test(label)) continue
+    const text = (btn.textContent ?? '').trim()
+    if (text !== '' && text.length <= 60) return text
+  }
+  return ''
+}
+
+/** 顶部「模式」右侧的工作区接入按钮（状态按工作区目录判定，跨对话一致）。 */
+function mountTopbar(view) {
+  const style = document.createElement('style')
+  style.textContent = TOPBAR_CSS
+  document.head.appendChild(style)
+
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.setAttribute(TOPBAR_ATTR, '')
+  button.setAttribute('data-dsh-plugin', 'gamedev-harness-dashboard')
+  button.textContent = '接入 gamedev-harness'
+  button.title = '把当前工作区接入 gamedev-harness'
+
+  let placed = false
+  let timer = 0
+  const refresh = async () => {
+    try {
+      const title = currentWorkspaceTitle()
+      const data = await call('/workspace-context?title=' + encodeURIComponent(title))
+      if (data.dir === null) {
+        button.textContent = '接入 gamedev-harness'
+        button.disabled = true
+        button.title = '未检测到工作区'
+        button.removeAttribute('data-connected')
+        return
+      }
+      if (data.connected) {
+        button.textContent = '✓ 已接入'
+        button.disabled = false
+        button.setAttribute('data-connected', '')
+        button.title = (data.project ?? '') + ' 已接入（品类：' + (data.genre ?? 'custom') + '）· 点击打开总控台'
+      } else {
+        button.textContent = '接入 gamedev-harness'
+        button.disabled = false
+        button.removeAttribute('data-connected')
+        button.title = '把 ' + data.dir + ' 接入 gamedev-harness（点击接入，需确认）'
+      }
+    } catch {
+      button.textContent = '接入 gamedev-harness'
+      button.disabled = true
+      button.title = '状态查询失败'
+      button.removeAttribute('data-connected')
+    }
+  }
+
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation()
+    const title = currentWorkspaceTitle()
+    const data = await call('/workspace-context?title=' + encodeURIComponent(title)).catch(() => null)
+    if (data === null || data.dir === null) return
+    if (data.connected) {
+      // 已接入：点击打开总控台（与侧边栏入口同路径）。
+      if (!view.isOpen() && typeof view.setOpen === 'function') view.setOpen(true)
+      return
+    }
+    // 未接入：确认防误触。
+    if (!window.confirm('把当前工作区接入 gamedev-harness？\n\n目录：' + data.dir + '\n\n将生成：AGENTS.md 运行协议 + runs/ + 全局注册（品类默认 custom）\n其他项目/对话不受影响。')) return
+    try {
+      const result = await call('/projects/action', {
+        action: 'init',
+        dir: data.dir,
+        name: data.dir.split(/[\\/]/).pop() ?? '',
+        genre: 'custom',
+      })
+      if (!result.ok) {
+        window.alert('接入失败：' + result.error)
+        return
+      }
+      button.textContent = '✓ 已接入'
+      button.setAttribute('data-connected', '')
+      button.title = '已接入 · 点击打开总控台'
+      view.setOpen(true)
+    } catch (error) {
+      window.alert('接入失败：' + error.message)
+    }
+  })
+
+  const place = () => {
+    const anchor = document.querySelector('button[aria-label^="访问模式"], button[aria-label^="Access mode"]')
+    if (anchor === null) return false
+    const host = anchor.parentElement
+    if (host === null) return false
+    if (button.parentElement === host) return true
+    host.appendChild(button) // 右侧
+    return true
+  }
+
+  const observer = new MutationObserver(() => {
+    const placedNow = place()
+    if (placedNow && !placed) {
+      placed = true
+      void refresh()
+      if (timer === 0) timer = window.setInterval(() => void refresh(), 15000)
+    }
+  })
+  observer.observe(document.body, { childList: true, subtree: true })
+  place()
+  if (placed) {
+    void refresh()
+    if (timer === 0) timer = window.setInterval(() => void refresh(), 15000)
+  }
 }
 
 // The browser runner requires the bundle and calls its `apply` export.

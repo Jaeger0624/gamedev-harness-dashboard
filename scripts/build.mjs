@@ -83,6 +83,7 @@ const NEEDED = [
   '@deepseek-ai/schemastery',
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-host-webserver',
+  '@deepseek-ai/dsh-workspace',
   '@deepseek-ai/dsh-llm',
   '@deepseek-ai/dsh-session',
   '@types/node',
