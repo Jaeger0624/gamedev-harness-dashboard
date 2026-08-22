@@ -555,12 +555,19 @@ export async function readProjects(): Promise<ProjectsResult | FailResult> {
   const packsDir = join(root, 'packs')
   const skeletonDir = join(root, 'skeleton')
 
-  const [names, narrativeLastDate, packNames, skeletonBlocks] = await Promise.all([
+  const [rawNames, narrativeLastDate, packNames, skeletonBlocks] = await Promise.all([
     listDir(projectsDir).then(names => names.filter(name => !name.startsWith('_'))),
     readNarrativeLastDate(),
     listDir(packsDir).then(names => names.filter(name => !name.startsWith('_'))),
     listDir(skeletonDir).then(names => names.filter(name => !name.startsWith('_'))),
   ])
+
+  // 空目录（如 forget 后的残留）不视为注册：无文件即无损坏可报。
+  // 有文件但缺 project-profile.json 才作为损坏条目暴露。
+  const names: string[] = []
+  for (const name of rawNames) {
+    if ((await listDir(join(projectsDir, name))).length > 0) names.push(name)
+  }
 
   const projects: ProjectEntry[] = []
   for (const name of names) {
