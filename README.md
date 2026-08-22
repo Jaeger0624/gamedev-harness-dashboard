@@ -1,5 +1,7 @@
 # gamedev-harness-dashboard
 
+> **DSH 适配产品**：gamedev-harness（框架，`~/.gamedev-harness` 的方法体系）与本插件是**两个独立产品**——各自仓库/迭代/发布，唯一耦合面是文件格式契约（见 [ADAPTER.md](./ADAPTER.md)）。框架长内容，插件长适配；改一方不需要另一方配合。
+
 gamedev-harness 的 **选择性接入 + 持续关注** 可视化总控台（DSH 插件，Host + Client 双面）。
 
 它不是静态知识库阅读器，而是 harness 的「注入器 + 关注者」：

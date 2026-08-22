@@ -1,0 +1,64 @@
+# ADAPTER.md — DSH 适配契约
+
+> **两个产品、契约协同**：gamedev-harness（框架，方法体系产品）与 gamedev-harness-dashboard（插件，DSH 适配产品）独立仓库、独立迭代、独立发布节拍——改一方不需要另一方配合。
+> 唯一耦合面是**文件格式契约**（本文档）：框架保证格式稳定（内容随便长），插件保证按格式读写（实现随便改）。契约变更走「版本联动」节，是有意的协商变更，不是日常耦合。
+
+## 一句话定位
+
+插件封装 `~/.gamedev-harness`（L0 唯一来源）+ 项目 AGENTS.md（L1）之上，把框架的白盒流转
+（task 检测 → 上下文注入 → 流水线阶段 → 检查点 → 回顾 → 回写 → 骨架生长）变成 DSH 的
+工具 + API + 面板。**它不定义框架语义，只执行框架语义；框架不关心 DSH 怎么实现。**
+
+## 读取面（格式契约：只读骨架既有格式）
+
+| 骨架路径 | 插件消费 | 格式来源 |
+|---|---|---|
+| `atoms/*.md`（认知原语）| 原语清单/标题 | 原语文件自身 |
+| `atoms/skills/*.md` | 技能原子（挂原语/状态/演化史/全文）| GOVERNANCE.md 格式 |
+| `atoms/metrics/_genre-affinity.json` | 品类亲和度矩阵 | GOVERNANCE.md 度量格式 |
+| `atoms/metrics/_INDEX.json` | 方向信号（下次从哪出发）| GOVERNANCE.md 度量格式 |
+| `verdicts/*.md` + `_FORMAT.md` | 判据（内容/依据/适用/反面/有效性记录）| _FORMAT.md 条目格式 |
+| `pipelines/*.md` | 阶段/原子/检查点清单（harness_run_start 解析）| 流水线文件格式 |
+| `packs/<genre>/PACK.md` | 品类编排/判据引用 | PACK.md 格式 |
+| `memory/narrative-chain.md` | 叙事链（最近 N 条/回写追加）| 该文件头部声明的格式 |
+| `projects/<name>/project-profile.json` | 项目画像（品类/覆盖/工作目录）| 项目画像格式 |
+| `skeleton/*/` | 骨架生长状态（三块待生长清单）| 目录内容 |
+
+## 写入面（只追加/创建，不重排）
+
+| 目标 | 动作 | 契约 |
+|---|---|---|
+| `memory/narrative-chain.md` | 追加条目（做了什么/决策/搁置/长出/原子明细）| append-only，格式遵守头部声明 |
+| `verdicts/<id>.md` | 有效性记录表追加行 | append-only |
+| `verdicts/_FORMAT.md` | 判据索引表追加行（harness_verdict_propose）| append-only |
+| `atoms/skills/<slug>.md` | 创建新原子（[候选]）| GOVERNANCE.md 格式 |
+| `atoms/metrics/_INDEX.json` | 新原子方向信号初始化 | GOVERNANCE.md 度量格式 |
+| 项目目录 `AGENTS.md` / `runs/` | 注入时生成协议/目录 | AGENTS.md 模板（引用全局骨架）|
+
+## 簿记边界（DSH 适配层产物 ≠ 骨架语义）
+
+- `runs/<日期>-<任务>/run-state.json`：run 状态机簿记（阶段/历史/产出）——仅 DSH 适配层使用；其他宿主实现可不写。
+- `runs/<日期>-<任务>/run-context.md`：注入快照（白盒可审计）——同样为适配层簿记。
+- 项目根 `.gamedev-harness.json`：L1↔L2 连接件（项目名/品类/工作目录/active）。AGENTS.md 协议会提及它。
+
+## 独立开发的边界保证（互不影响机制）
+
+| 场景 | 保证 |
+|---|---|
+| 框架**内容**演化（新增原子/判据/流水线/品类包/review） | 插件零改动自动适配——全部是目录扫描 + 格式解析，无白名单硬编码 |
+| 框架**格式**变化（大版本，改叙事链/原子/判据/流水线格式） | 走「版本联动」节：契约更新 + 插件小版本跟随（有意的协商变更） |
+| 插件实现演变（改 UI/加工具/换 API） | 框架侧零改动——插件从不反向定义或重排骨架格式 |
+| 插件内部簿记（run-state.json 等） | 与骨架语义完全隔离：放项目 run 目录、标注适配层产物，框架永不读取 |
+| 双仓提交/回滚 | 各自 git 仓库独立演进；插件测试失败不回滚框架，反之亦然 |
+
+## 版本联动
+
+- 插件适配的骨架格式基线：**2026-08-22 起**（叙事链条目格式 / 原子 GOVERNANCE / 度量方向信号 / 品类包 / 流水线阶段格式）。
+- 骨架格式变更 → 本契约更新 + 插件小版本跟随；插件不反向定义任何骨架格式。
+- 插件与骨架的演化节拍：框架长什么（方法/流程/判据），插件下一版本适配什么。
+
+## 依赖与装配（DSH 侧）
+
+- peer：`@deepseek-ai/cordis`、`@deepseek-ai/dsh-host-webserver`、`@deepseek-ai/dsh-tools`
+- 装配：`dsh plugin --profile web add <path>`（或注入器 dev_install_package）
+- 构建：`scripts/build.mjs`（离线，junction 运行时包树 + tsc；client 为手写纯 DOM bundle）

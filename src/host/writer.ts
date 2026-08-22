@@ -110,11 +110,16 @@ harness 不替你思考。它只改变你出发时的**起点**（记忆/上下�
 - 发散原子：${divergentLine}
 - 以全局画像 \`$HARNESS/projects/${opts.project}/project-profile.json\` 为权威；如需调整覆盖，改全局画像并在本段同步。
 
-## 5. 骨架缺口登记（执行中遇到即记录）
+## 5. 接入与适配层产物（由 DSH 适配器写入）
+
+- \`.gamedev-harness.json\`：本项目的 harness 接入连接件（项目名/品类/工作目录/激活状态）——由 gamedev-harness-dashboard 维护；改画像请到全局 \`$HARNESS/projects/\` 下。
+- \`runs/<日期>-<任务>/run-state.json\` 与 \`run-context.md\`：run 状态机簿记与注入快照（DSH 适配层产物，非骨架语义；其他宿主环境可不使用）。
+
+## 6. 骨架缺口登记（执行中遇到即记录）
 
 - 执行中遇到的骨架缺口（流水线缺失/原子缺失/判据缺失）记录到 \`$HARNESS/reviews/\` 或提出新判据候选，禁止静默绕过。
 
-## 6. 版本纪律
+## 7. 版本纪律
 
 - 本仓库（项目仓）：框架文档 + runs/ 存档，每次 run 完成后提交
 - 全局骨架（\`$HARNESS\`）：每次回写后提交
