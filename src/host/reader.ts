@@ -149,12 +149,23 @@ export interface ProjectsResult {
   narrativeLastDate: string | null
 }
 
+/** 原子方向信号（atoms/metrics/_INDEX.json）：下次从哪出发 / 哪条路不要再走。 */
+export interface DirectionSignal {
+  direction: string
+  constraints: string[]
+  last_pivot: string
+}
+
 export interface AtomsResult {
   ok: true
   root: string
   primitives: Array<{ id: string; title: string }>
   skills: SkillAtom[]
   affinity: Record<string, GenreAffinity>
+  /** 方向信号：metrics/_INDEX.json，按原子 slug 索引（缺省字段为空串/空数组，保持无损 JSON）。 */
+  metrics: Record<string, DirectionSignal>
+  /** 原子使用计数：该原子在多少个 run 中被记录使用（05-review 表 + 叙事链明细），按 slug 索引。 */
+  usage: Record<string, number>
 }
 
 export interface VerdictsResult {
@@ -437,7 +448,86 @@ export async function readAtoms(): Promise<AtomsResult | FailResult> {
     if (!key.startsWith('_')) affinity[key] = value
   }
 
-  return { ok: true, root, primitives, skills, affinity }
+  // 方向信号：metrics/_INDEX.json（ROADMAP ⑥），_ 前缀为文件元数据。
+  const metricsRaw = (await readJson<Record<string, unknown>>(join(atomsDir, 'metrics', '_INDEX.json'))) ?? {}
+  const metrics: Record<string, DirectionSignal> = {}
+  for (const [key, value] of Object.entries(metricsRaw)) {
+    if (key.startsWith('_') || typeof value !== 'object' || value === null) continue
+    const v = value as { direction?: unknown; constraints?: unknown; last_pivot?: unknown }
+    metrics[key] = {
+      direction: typeof v.direction === 'string' ? v.direction : '',
+      constraints: Array.isArray(v.constraints) ? v.constraints.filter((c): c is string => typeof c === 'string') : [],
+      last_pivot: typeof v.last_pivot === 'string' ? v.last_pivot : '',
+    }
+  }
+
+  const usage = await readAtomUsage()
+
+  return { ok: true, root, primitives, skills, affinity, metrics, usage }
+}
+
+/**
+ * 原子使用计数（候选 → 正式「3 次真实 run 验证」的进度数据源，ROADMAP ⑥）：
+ * 该原子在多少个 run 中被记录使用。两个来源按 run/条目去重后并集：
+ * - 各项目 runs/<run>/05-review.md「原子使用记录」表的首列 slug
+ * - memory/narrative-chain.md 各条目「原子使用明细：slug(effect)、…」行
+ */
+export async function readAtomUsage(): Promise<Record<string, number>> {
+  const root = harnessRoot()
+  const runsUsed = new Map<string, Set<string>>()
+  const mark = (slug: string, runKey: string): void => {
+    let set = runsUsed.get(slug)
+    if (set === undefined) {
+      set = new Set()
+      runsUsed.set(slug, set)
+    }
+    set.add(runKey)
+  }
+  // slug 必须含字母（排除 markdown 表分隔行 `---`）。
+  const slugRe = /^(?=.*[a-z])[a-z0-9-]+$/
+
+  // 1) run 的 05-review.md 原子使用记录表（首列 slug）。
+  const projects = await readProjects()
+  if (projects.ok) {
+    for (const entry of projects.projects) {
+      const dir = entry.profile?.dir
+      if (dir === undefined || dir === '') continue
+      let runNames: string[] = []
+      try {
+        runNames = (await readdir(join(dir, 'runs'))).filter(n => !n.startsWith('.'))
+      } catch {
+        continue
+      }
+      for (const run of runNames) {
+        const text = await readText(join(dir, 'runs', run, '05-review.md'))
+        if (text === null) continue
+        const markerIndex = text.indexOf('原子使用记录')
+        if (markerIndex < 0) continue
+        for (const line of text.slice(markerIndex).split(/\r?\n/)) {
+          const m = line.trim().match(/^\|\s*([a-z0-9-]+)\s*\|/)
+          if (m !== null && slugRe.test(m[1])) mark(m[1], entry.project + '/' + run)
+        }
+      }
+    }
+  }
+
+  // 2) 叙事链条目「原子使用明细：slug(+1)、…」（按条目标题去重）。
+  const narrativeText = await readText(join(root, 'memory', 'narrative-chain.md'))
+  if (narrativeText !== null) {
+    for (const entry of parseNarrative(narrativeText)) {
+      for (const line of entry.lines) {
+        const markerIndex = line.indexOf('原子使用明细')
+        if (markerIndex < 0) continue
+        for (const m of line.slice(markerIndex).matchAll(/([a-z0-9-]+)\s*[（(]/g)) {
+          if (slugRe.test(m[1])) mark(m[1], 'narrative:' + entry.title)
+        }
+      }
+    }
+  }
+
+  const usage: Record<string, number> = {}
+  for (const [slug, set] of runsUsed) usage[slug] = set.size
+  return usage
 }
 
 /** 判据列表：内容/适用/反面摘要 ＋ 有效性记录表。 */

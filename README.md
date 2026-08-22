@@ -15,8 +15,9 @@ gamedev-harness 的 **选择性接入 + 持续关注** 可视化总控台（DSH 
 |---|---|
 | 概览 | 骨架统计卡片（原语/技能原子/判据/品类包/流水线/项目…）、最近更新文件、已接入项目健康度速览、叙事链最近 3 条 |
 | 项目 | **注入向导**（目录 → 品类 → 原子覆盖配置 → 生成协议文件 + runs/ + 全局注册）+ 项目健康度卡片（runs 数、检查点缺失、回写警示、画像覆盖、移除关注）|
-| 原子 | 品类亲和度矩阵（核心/发散/休眠）+ 技能原子列表（挂原语/候选或正式/演化决策史，点击展开完整操作指引）|
+| 原子 | 品类亲和度矩阵（核心/发散/休眠）+ 技能原子**按原语分组**陈列（原语卡点击筛选、挂载计数、未开垦原语提示；原子卡含方向信号 direction/constraints/last_pivot 与候选转正进度「已验 X/3」，点击展开完整操作指引）|
 | 判据 | 判据列表（内容/适用场景/反面/有效性记录表，点击展开）|
+| 生长 | **骨架生长待办看板**：聚合缺口——skeleton 三块待填充、缺失流水线（packs 引用但文件不存在）、未开垦原语、候选原子（转正验证进度）、休眠原子 |
 
 > 与任务看板 / SSH 面板互斥（同一主内容区，`html[data-dsh-harness-active]` 独占显示）。
 
@@ -116,6 +117,7 @@ node scripts/build.mjs          # 产物：lib/index.js（宿主）+ lib/client.
 | `/api/gamedev-harness/narrative?n=3` | GET | 叙事链最近 n 条 |
 | `/api/gamedev-harness/recall?q=&limit=&scope=` | GET | BM25 检索记忆河（面板检索框） |
 | `/api/gamedev-harness/scores` | GET | 评分趋势（面板概览区块） |
+| `/api/gamedev-harness/growth` | GET | 骨架生长待办聚合（skeleton 缺口/缺失流水线/未开垦原语/候选原子/休眠原子） |
 | `/api/gamedev-harness/runs?project=` | GET | 项目全部 run 摘要（run 生命周期视图） |
 | `/api/gamedev-harness/projects/action` | POST | `{action:'init'|'forget', …}` |
 | `/api/gamedev-harness/runs/action` | POST | `{action:'start'|'checkpoint'|'review'|'writeback'|'status', …}` |

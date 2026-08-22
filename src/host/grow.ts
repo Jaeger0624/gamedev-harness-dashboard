@@ -15,7 +15,7 @@
 
 import { appendFile, mkdir, readFile, readdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
-import { harnessRoot } from './reader.ts'
+import { harnessRoot, readAtoms } from './reader.ts'
 
 // ------------------------------------------------------------------ shared
 
@@ -255,4 +255,89 @@ export async function readScores(): Promise<Record<string, unknown> | FailResult
   }
   scores.sort((a, b) => b.date.localeCompare(a.date) || b.run.localeCompare(a.run))
   return { ok: true, root, count: scores.length, scores }
+}
+
+// ------------------------------------------------------------------ growth board（ROADMAP ⑫）
+
+async function listDir(dir: string): Promise<string[]> {
+  try {
+    return (await readdir(dir)).sort()
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 骨架生长待办聚合（「下一步该长什么」一眼视图）。
+ * 全部是目录扫描 + 既有格式解析，无白名单硬编码（契约：框架内容演化插件零改动适配）：
+ * - skeleton 三块：空目录 = 待生长
+ * - 流水线缺口：packs/ 的 PACK.md 引用 `pipelines/<id>.md` 但文件不存在
+ * - 未开垦原语：名下没有任何技能原子的认知原语（GOVERNANCE 铁律：一原子一原语）
+ * - 候选原子：status=[候选] + 转正验证进度（已验 X/3，usage 见 reader.readAtomUsage）
+ * - 休眠原子：亲和度矩阵 dormant_atoms 并集（附品类来源）
+ */
+export async function readGrowth(): Promise<Record<string, unknown> | FailResult> {
+  const root = harnessRoot()
+
+  // skeleton 三块。
+  const skeletonDir = join(root, 'skeleton')
+  const skeleton: Array<{ id: string; files: number; growing: boolean }> = []
+  for (const id of (await listDir(skeletonDir)).filter(n => !n.startsWith('_'))) {
+    const files = (await listDir(join(skeletonDir, id))).filter(n => n.endsWith('.md')).length
+    skeleton.push({ id, files, growing: files > 0 })
+  }
+
+  // 流水线：存在集 + packs 引用集 → 缺口。
+  const existingPipelines = (await listDir(join(root, 'pipelines')))
+    .filter(n => n.endsWith('.md') && !n.startsWith('_'))
+    .map(n => n.replace(/\.md$/, ''))
+  const referenced = new Set<string>()
+  const packsDir = join(root, 'packs')
+  for (const pack of (await listDir(packsDir)).filter(n => !n.startsWith('_'))) {
+    const text = await readText(join(packsDir, pack, 'PACK.md'))
+    if (text === null) continue
+    for (const m of text.matchAll(/pipelines\/([a-z0-9-]+)\.md/g)) referenced.add(m[1])
+  }
+  const missingPipelines = [...referenced].filter(id => !existingPipelines.includes(id)).sort()
+
+  // 原子面：未开垦原语 / 候选原子（含验证进度）/ 休眠原子。
+  const atomsResult = await readAtoms()
+  if (!atomsResult.ok) return { ok: false, error: atomsResult.error }
+
+  const usedPrimitives = new Set(atomsResult.skills.map(s => s.primitive.replace(/\.md$/, '')).filter(p => p !== ''))
+  const uncultivated = atomsResult.primitives
+    .filter(p => !usedPrimitives.has(p.id))
+    .map(p => ({ id: p.id, title: p.title }))
+  const candidates = atomsResult.skills
+    .filter(s => s.status === '候选')
+    .map(s => {
+      const used = atomsResult.usage[s.id] ?? 0
+      return { id: s.id, title: s.title, usage: used, verified: Math.min(used, 3) }
+    })
+  const dormantMap = new Map<string, string[]>()
+  for (const [genre, m] of Object.entries(atomsResult.affinity)) {
+    for (const id of m.dormant_atoms ?? []) {
+      const genres = dormantMap.get(id) ?? []
+      genres.push(genre)
+      dormantMap.set(id, genres)
+    }
+  }
+  const dormant = [...dormantMap.entries()].map(([id, genres]) => ({ id, genres }))
+
+  const emptySkeleton = skeleton.filter(b => !b.growing).length
+  const gaps = emptySkeleton + missingPipelines.length + uncultivated.length + candidates.length + dormant.length
+
+  return {
+    ok: true,
+    root,
+    skeleton,
+    pipelines: { existing: existingPipelines, missing: missingPipelines },
+    primitives: {
+      total: atomsResult.primitives.length,
+      cultivated: atomsResult.primitives.length - uncultivated.length,
+      uncultivated,
+    },
+    atoms: { candidates, dormant },
+    summary: { gaps },
+  }
 }

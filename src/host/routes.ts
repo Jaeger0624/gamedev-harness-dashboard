@@ -11,7 +11,7 @@ import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { isLoopbackRequest } from './loopback.ts'
 import * as harness from './reader.ts'
 import { recall } from './recall.ts'
-import { readScores } from './grow.ts'
+import { readScores, readGrowth } from './grow.ts'
 import { forgetProject, initProject, type InitOptions } from './writer.ts'
 import {
   listRuns, runCheckpoint, runReview, runStart, runStatus, runWriteback,
@@ -90,6 +90,7 @@ export function makeRoutes(workspaceRegistry?: { list(): Array<{ id: string; pat
   return [
     { kind: 'exact', path: API_BASE + '/status', handler: json(() => harness.readStatus()) },
     { kind: 'exact', path: API_BASE + '/scores', handler: json(() => readScores()) },
+    { kind: 'exact', path: API_BASE + '/growth', handler: json(() => readGrowth()) },
     { kind: 'exact', path: API_BASE + '/atoms', handler: json(() => harness.readAtoms()) },
     { kind: 'exact', path: API_BASE + '/verdicts', handler: json(() => harness.readVerdicts()) },
     {
