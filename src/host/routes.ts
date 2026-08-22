@@ -100,11 +100,12 @@ export function makeRoutes(workspaceRegistry?: { list(): Array<{ id: string; pat
         const title = typeof req.url === 'string' ? new URL(req.url, 'http://localhost').searchParams.get('title') ?? '' : ''
         try {
           const workspaces = workspaceRegistry?.list() ?? []
-          // 优先 title 精确匹配，其次 path 尾缀匹配，最后取第一个（工作区列表首个）。
-          const workspace = (title !== ''
+          // 按标题精确匹配，其次 path 尾缀；匹配不到返回 dir:null（不 fallback——
+          // 切到未接入工作区时必须显示该工作区的状态，而不是第一个工作区）。
+          const workspace = title !== ''
             ? workspaces.find(w => w.title === title)
               ?? workspaces.find(w => w.path.replaceAll('\\', '/').toLowerCase().endsWith('/' + title.toLowerCase()))
-            : undefined) ?? workspaces[0]
+            : undefined
           if (workspace === undefined) return writeJson(res, 200, { ok: true, dir: null, connected: false, project: null })
           const dir = workspace.path
           const markerText = await readTextSafe(join(dir, '.gamedev-harness.json'))

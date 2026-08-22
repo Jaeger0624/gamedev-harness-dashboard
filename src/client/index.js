@@ -1070,27 +1070,30 @@ const TOPBAR_CSS = `
 [data-dsh-harness-rolemenu] .gdhd-role-desc{color:var(--dsw-alias-label-tertiary,#9aa0ae);font-size:11px;border-top:1px solid var(--dsw-alias-separator-primary,#e2e4e9);margin-top:4px;padding:6px 10px 2px}
 `
 
-/** 当前工作区标题：hero「选择工作区」按钮文本，或会话头部面包屑首段。 */
+/** 当前工作区标题：hero「选择工作区」按钮文本，或顶栏 header 面包屑首段。 */
 function currentWorkspaceTitle() {
   const heroBtn = document.querySelector('button[aria-label="选择工作区"], button[aria-label="Choose workspace"]')
   if (heroBtn !== null) {
     const text = (heroBtn.textContent ?? '').trim()
     if (text !== '') return text
   }
-  const modeBtn = document.querySelector('button[aria-label^="访问模式"], button[aria-label^="Access mode"]')
-  if (modeBtn === null) return ''
-  const header = modeBtn.closest('[class*="Header"], [class*="header"], [class*="titleRow"]')
+  const tabs = document.querySelector(TOPBAR_TABS_SELECTOR)
+  if (tabs === null) return ''
+  const header = tabs.closest('[class*="Header"], [class*="header"]')
   if (header === null) return ''
   for (const btn of Array.from(header.querySelectorAll('button'))) {
     const label = btn.getAttribute('aria-label') ?? ''
-    if (/访问模式|access mode|settings|设置/i.test(label)) continue
+    if (/访问模式|access mode|settings|设置|session log|会话日志|创建|mode|模式/i.test(label)) continue
     const text = (btn.textContent ?? '').trim()
-    if (text !== '' && text.length <= 60) return text
+    if (text !== '' && text.length <= 60 && !/对话|轨迹|聊天/i.test(text)) return text
   }
   return ''
 }
 
-/** 顶部「模式」右侧的工作区接入按钮（状态按工作区目录判定，跨对话一致）。 */
+/** 顶栏 tab 行（对话/轨迹）——按钮锚点：插入 tab 行右侧（红框期望位置）。 */
+const TOPBAR_TABS_SELECTOR = '[class*="Header"] [class*="tabs"], [class*="header"] [class*="tabs"]'
+
+/** 顶栏 tab 行右侧的工作区接入按钮（状态按工作区目录判定，跨对话一致）。 */
 function mountTopbar(view) {
   const style = document.createElement('style')
   style.textContent = TOPBAR_CSS
@@ -1191,13 +1194,18 @@ function mountTopbar(view) {
   menu.appendChild(desc)
   button.appendChild(menu)
 
+  // 节流刷新：任意 DOM 变化（切会话/切工作区/tab 重渲染）后 350ms 内只刷一次。
+  let refreshPending = 0
+  const scheduleRefresh = () => {
+    window.clearTimeout(refreshPending)
+    refreshPending = window.setTimeout(() => void refresh(), 350)
+  }
+
   const place = () => {
-    const anchor = document.querySelector('button[aria-label^="访问模式"], button[aria-label^="Access mode"]')
-    if (anchor === null) return false
-    const host = anchor.parentElement
-    if (host === null) return false
-    if (button.parentElement === host) return true
-    host.appendChild(button) // 右侧
+    const tabs = document.querySelector(TOPBAR_TABS_SELECTOR)
+    if (tabs === null) return false
+    if (button.parentElement === tabs) return true
+    tabs.appendChild(button) // tab 行右侧（顶栏，红框位置）
     return true
   }
 
@@ -1206,14 +1214,16 @@ function mountTopbar(view) {
     if (placedNow && !placed) {
       placed = true
       void refresh()
-      if (timer === 0) timer = window.setInterval(() => void refresh(), 15000)
+      if (timer === 0) timer = window.setInterval(() => void refresh(), 10000)
+      return
     }
+    if (placed) scheduleRefresh() // 已放置：工作区/会话切换时刷新状态
   })
   observer.observe(document.body, { childList: true, subtree: true })
   place()
   if (placed) {
     void refresh()
-    if (timer === 0) timer = window.setInterval(() => void refresh(), 15000)
+    if (timer === 0) timer = window.setInterval(() => void refresh(), 10000)
   }
 }
 
