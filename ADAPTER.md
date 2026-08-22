@@ -48,6 +48,7 @@ DSH（工程平台）                框架 gamedev-harness（方法体系）   
 | `projects/<name>/project-profile.json` | 项目画像（品类/**角色**/覆盖/工作目录）| 项目画像格式 |
 | 项目根 `.gamedev-harness.json` | 接入连接件（项目/目录/角色/active）| 连接件格式 |
 | `skeleton/*/` | 骨架生长状态（三块待生长清单）| 目录内容 |
+| `sources/`（`_INDEX.md` + `<slug>.md`）| 来源注册表：外部输入沉淀（knowledge-sinking）溯源（类型/标题/链接/提取日期/沉淀产物）| sources 条目格式 |
 
 > **角色模型**：`role` 字段 `game`（默认：设计协议，走设计流水线/判据/原子）| `toolkit`（开发协议：harness-dev 任务/ADR/契约维护，不适用设计义务）。框架 task 类型体系与插件角色字段一一对应。
 
@@ -61,6 +62,7 @@ DSH（工程平台）                框架 gamedev-harness（方法体系）   
 | `atoms/skills/<slug>.md` | 创建新原子（[候选]）| GOVERNANCE.md 格式 |
 | `atoms/metrics/_INDEX.json` | 新原子方向信号初始化 | GOVERNANCE.md 度量格式 |
 | 项目目录 `AGENTS.md` / `runs/` | 注入时生成协议/目录 | AGENTS.md 模板（引用全局骨架）|
+| `sources/<slug>.md` | 外部输入来源登记（knowledge-sinking 沉淀的溯源）| sources 条目格式 |
 
 ## 簿记边界（DSH 适配层产物 ≠ 骨架语义）
 
@@ -83,6 +85,7 @@ DSH（工程平台）                框架 gamedev-harness（方法体系）   
 - 插件适配的骨架格式基线：**2026-08-22 起**（叙事链条目格式 / 原子 GOVERNANCE / 度量方向信号 / 品类包 / 流水线阶段格式）。
 - 骨架格式变更 → 本契约更新 + 插件小版本跟随；插件不反向定义任何骨架格式。
 - 插件与骨架的演化节拍：框架长什么（方法/流程/判据），插件下一版本适配什么。
+- **2026-08-23 附加（向后兼容，非破坏）**：原子/判据文件新增可选 `来源` 字段（外部输入沉淀必填）；骨架新增 `sources/` 来源注册表；`atoms/GOVERNANCE.md` 原子新增触发路径扩展（阶段5 或 knowledge-sinking 流水线）。旧条目无来源字段视为 `未标注`，随待办 E-04 回填。插件读面继续按"缺字段容忍"处理此附加。
 
 ## 依赖与装配（DSH 侧）
 

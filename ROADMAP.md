@@ -33,6 +33,7 @@
 - [ ] **L2.3 agent preset 分工**：核心 agent（带叙事链/判据）/ 设计 agent（干净输入+白盒骨架）——等真实 run 数据后生成
 - [ ] **dsh-notification 联动**：run 完成 / 回写警示推送（接平台能力）
 - [ ] **宿主令牌收敛**：建议重启 DSH 后确认受限令牌不再影响 ~/.dsh、~/.mnemon（已知故障模式）
+- [ ] **knowledge-sinking 工具组（E-05）**：`harness_sink_source`（提取+拆解+查重候选清单）/ `atom|verdict_propose` 加 `source` 必填与查重 / 新增 `harness_skeleton_propose`（骨架条目写入工具，现缺口）/ 面板「生长」增外部输入候选池+来源统计——随首篇输入试点做（仓库 FRAMEWORK-PROGRESS.md E 组）
 
 ## 符合度缺口（2026-08-23 视频 63 条对照）
 
