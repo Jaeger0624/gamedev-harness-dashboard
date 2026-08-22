@@ -66,6 +66,8 @@ export interface Verdict {
 export interface ProjectProfile {
   project: string
   genre?: string
+  /** 项目角色：game=游戏设计项目 / toolkit=工具·框架开发项目。 */
+  role?: 'game' | 'toolkit'
   /** 项目工作目录（接入时记录，用于健康度扫描）。 */
   dir?: string
   activatedAt?: string

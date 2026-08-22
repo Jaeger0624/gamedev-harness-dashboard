@@ -111,17 +111,19 @@ export function makeRoutes(workspaceRegistry?: { list(): Array<{ id: string; pat
           let connected = false
           let project: string | null = null
           let genre: string | null = null
+          let role: string | null = null
           if (markerText !== null) {
             try {
-              const marker = JSON.parse(markerText) as { active?: boolean; project?: string; genre?: string }
+              const marker = JSON.parse(markerText) as { active?: boolean; project?: string; genre?: string; role?: string }
               if (marker.active !== false) {
                 connected = true
                 project = marker.project ?? null
                 genre = marker.genre ?? null
+                role = marker.role ?? null
               }
             } catch { /* 损坏标记视为未接入 */ }
           }
-          writeJson(res, 200, { ok: true, dir, title: workspace.title, connected, project, genre })
+          writeJson(res, 200, { ok: true, dir, title: workspace.title, connected, project, genre, role })
         } catch (error) {
           writeJson(res, 500, { error: String(error) })
         }
@@ -174,6 +176,7 @@ export function makeRoutes(workspaceRegistry?: { list(): Array<{ id: string; pat
               dir,
               name: asString(body.name),
               genre: asString(body.genre),
+              role: asString(body.role) === 'toolkit' ? 'toolkit' : 'game',
               coreAdd: asStringArray(body.coreAdd),
               coreRemove: asStringArray(body.coreRemove),
               divergentAdd: asStringArray(body.divergentAdd),

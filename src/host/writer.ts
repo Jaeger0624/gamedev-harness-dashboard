@@ -18,6 +18,8 @@ export interface InitOptions {
   name?: string
   /** 品类（packs/ 下的品类 id，如 puzzle / strategy-roguelike）。 */
   genre?: string
+  /** 项目角色：game=游戏设计项目（设计流水线/判据/原子）；toolkit=工具/框架开发项目（版本纪律/ADR/契约维护，不背设计义务）。 */
+  role?: 'game' | 'toolkit'
   coreAdd?: string[]
   coreRemove?: string[]
   divergentAdd?: string[]
@@ -32,6 +34,7 @@ export interface InitResult {
   project: string
   dir: string
   genre: string
+  role: 'game' | 'toolkit'
   generated: string[]
   skipped: string[]
 }
@@ -48,6 +51,57 @@ async function exists(file: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/** Toolkit 角色（工具/框架开发项目）的 AGENTS.md 开发协议变体。 */
+function toolkitTemplate(opts: { project: string; root: string }): string {
+  return `# AGENTS.md — ${opts.project} 运行协议（toolkit：工具/框架开发项目）
+
+> 本文件由 gamedev-harness-dashboard 生成（接入 harness 的运行时入口）。任何 agent 进入本项目，必须先读本文件。
+> 全局骨架挂载点：\`${opts.root}\`（记作 \`$HARNESS\`）。骨架本体跨项目唯一。
+> **项目角色 = toolkit**：本仓库服务于 harness 自身（框架/插件/契约/开发）——**不适用**游戏设计流水线、判据挂载、检查点与减法义务（那些属于 game 角色项目）。
+
+## 0. 最高原则
+
+harness 不替你思考。它只改变出发时的起点与方向。本协议让"按流程走"不依赖执行者自觉。
+框架的记忆流同样服务开发类仓库：关键决策照常进 ADR、日常迭代照常回写叙事链。
+
+## 1. Task 检测（每次接到任务时）
+
+| 触发信号（用户意图） | Task 类型 | 处置 |
+|---|---|---|
+| 涉及框架/插件/契约/骨架结构/协议文件的改动 | \`harness-dev\` | 走本协议 §2–§4（开发义务） |
+| 偶发的游戏设计内容（卡牌/关卡/机制） | \`unit-design\` | 可选：走 \`$HARNESS/pipelines/\`（需显式声明，默认不适用） |
+| 以上皆非（问答/资料/杂项） | \`free\` | 不挂义务 |
+
+若无法判断：**问用户，不要猜**。
+
+## 2. 上下文注入（harness-dev 必读，按序）
+
+1. 本文件（运行协议，toolkit 角色）
+2. 本仓库的适配契约（插件的 \`ADAPTER.md\` 或等价契约文档——唯一耦合面）
+3. \`$HARNESS/decisions/_INDEX.md\` + 相关 ADR（架构决策记录：先看以前怎么决策的）
+4. \`$HARNESS/memory/narrative-chain.md\` 最近 3 条（记忆流：上次从哪出发）
+5. 代码库状态（git status / 最近提交 / 未提交变更）
+
+**明确不读**：设计流水线、品类包、原子编排（除非任务显式涉及它们）。
+
+## 3. 开发义务（harness-dev 适用）
+
+1. **版本纪律**：每次变更提交（conventional commits）；全局骨架每次回写后提交
+2. **ADR 记录**：关键决策/翻案/架构取舍 → \`$HARNESS/decisions/<日期>-<主题>.md\`（格式见 _INDEX.md 头部）
+3. **契约维护**：任何骨架格式/流程文件的变化 → 同步更新对应适配契约（如 ADAPTER.md 的版本联动节）
+4. **叙事链回写**：决策摘要/长出的东西 → \`$HARNESS/memory/narrative-chain.md\`（append-only）
+5. **明确不适用**：设计判据挂载、检查点义务、减法义务（与 game 角色分界）
+
+## 4. 骨架缺口登记
+
+- 执行中发现的骨架缺口（流水线缺失/判据缺失/原子缺失）→ 记录到 \`$HARNESS/reviews/\` 或提出新判据候选，禁止静默绕过。
+
+## 5. 版本纪律
+
+- 本仓库每次变更提交（conventional commits）；全局骨架每次回写后提交。
+`
 }
 
 /** 生成项目根目录的 AGENTS.md 运行协议（指向全局骨架）。 */
@@ -162,18 +216,23 @@ export async function initProject(options: InitOptions): Promise<InitResult | Wr
     notes: options.notes ?? '',
   }
 
+  const role = options.role === 'toolkit' ? 'toolkit' : 'game'
+
   if (options.registerOnly !== true) {
     const agentsPath = join(dir, 'AGENTS.md')
     if (await exists(agentsPath)) {
       skipped.push(agentsPath)
     } else {
-      await writeFile(agentsPath, agentsTemplate({
-        project,
-        root: root.replaceAll('\\', '/'),
-        genre,
-        core: overrides.core_atoms_add,
-        divergent: overrides.divergent_atoms_add,
-      }), 'utf8')
+      const template = role === 'toolkit'
+        ? toolkitTemplate({ project, root: root.replaceAll('\\', '/') })
+        : agentsTemplate({
+          project,
+          root: root.replaceAll('\\', '/'),
+          genre,
+          core: overrides.core_atoms_add,
+          divergent: overrides.divergent_atoms_add,
+        })
+      await writeFile(agentsPath, template, 'utf8')
       generated.push(agentsPath)
     }
   }
@@ -186,6 +245,7 @@ export async function initProject(options: InitOptions): Promise<InitResult | Wr
     project,
     dir,
     genre,
+    role: role,
     harnessRoot: root,
     active: true,
     activatedAt: new Date().toISOString(),
@@ -197,6 +257,7 @@ export async function initProject(options: InitOptions): Promise<InitResult | Wr
   const profile = {
     project,
     genre,
+    role,
     dir,
     activatedAt: marker.activatedAt,
     overrides,
@@ -205,7 +266,7 @@ export async function initProject(options: InitOptions): Promise<InitResult | Wr
   await writeFile(profilePath, JSON.stringify(profile, null, 2) + '\n', 'utf8')
   generated.push(profilePath)
 
-  return { ok: true, project, dir, genre, generated, skipped }
+  return { ok: true, project, dir, genre, role, generated, skipped }
 }
 
 /** 移除对某项目的关注：删全局注册，项目内标记置 active:false（不删项目文件）。 */

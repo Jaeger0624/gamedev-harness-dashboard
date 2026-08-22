@@ -90,11 +90,12 @@ const narrativeTool = defineTool({
 
 const initTool = defineTool({
   name: 'harness_init_project',
-  description: '把选定的游戏项目工作目录「注入」harness（opt-in）：生成 AGENTS.md 运行协议（指向全局骨架）+ .gamedev-harness.json 接入元数据 + runs/ 目录，并在全局骨架 projects/<name>/ 注册 project-profile.json（品类 + 原子覆盖配置）。registerOnly=true 时只注册不生成协议文件。已接入的目录/同名项目会被拒绝（先 harness_forget_project）。',
+  description: '把选定的项目工作目录「注入」harness（opt-in）：生成 AGENTS.md 运行协议 + .gamedev-harness.json 接入元数据 + runs/ 目录，并在全局骨架 projects/<name>/ 注册 project-profile.json（品类 + 角色 + 原子覆盖配置）。role=toolkit 生成开发协议变体（harness-dev 任务/ADR/契约维护，不背设计义务）；role=game（默认）生成游戏设计协议。registerOnly=true 时只注册不生成协议文件。已接入的目录/同名项目会被拒绝（先 harness_forget_project）。',
   parameters: {
     dir: { type: 'string', required: true, description: '项目工作目录绝对路径（必须已存在）' },
     name: { type: 'string', description: '项目名（默认取目录名，只能含字母/数字/下划线/连字符）' },
     genre: { type: 'string', description: '品类 id（packs/ 下，如 puzzle / strategy-roguelike；缺省 custom）' },
+    role: { type: 'string', enum: ['game', 'toolkit'], description: '项目角色：game=游戏设计项目（默认）/ toolkit=工具·框架开发项目' },
     coreAdd: { type: 'array', items: { type: 'string' }, description: '核心池新增原子 id 列表' },
     coreRemove: { type: 'array', items: { type: 'string' }, description: '核心池移除原子 id 列表' },
     divergentAdd: { type: 'array', items: { type: 'string' }, description: '发散池新增原子 id 列表' },
@@ -103,7 +104,7 @@ const initTool = defineTool({
     registerOnly: { type: 'boolean', description: '只注册不生成协议文件（项目已有自己的 AGENTS.md）' },
   },
   output: { schema: { type: 'json' }, render: jsonRender },
-  execute: (args: { dir: string; name?: string; genre?: string; coreAdd?: string[]; coreRemove?: string[]; divergentAdd?: string[]; divergentRemove?: string[]; notes?: string; registerOnly?: boolean }) =>
+  execute: (args: { dir: string; name?: string; genre?: string; role?: 'game' | 'toolkit'; coreAdd?: string[]; coreRemove?: string[]; divergentAdd?: string[]; divergentRemove?: string[]; notes?: string; registerOnly?: boolean }) =>
     toJson(initProject(args)),
 })
 

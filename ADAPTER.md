@@ -45,8 +45,11 @@ DSH（工程平台）                框架 gamedev-harness（方法体系）   
 | `pipelines/*.md` | 阶段/原子/检查点清单（harness_run_start 解析）| 流水线文件格式 |
 | `packs/<genre>/PACK.md` | 品类编排/判据引用 | PACK.md 格式 |
 | `memory/narrative-chain.md` | 叙事链（最近 N 条/回写追加）| 该文件头部声明的格式 |
-| `projects/<name>/project-profile.json` | 项目画像（品类/覆盖/工作目录）| 项目画像格式 |
+| `projects/<name>/project-profile.json` | 项目画像（品类/**角色**/覆盖/工作目录）| 项目画像格式 |
+| 项目根 `.gamedev-harness.json` | 接入连接件（项目/目录/角色/active）| 连接件格式 |
 | `skeleton/*/` | 骨架生长状态（三块待生长清单）| 目录内容 |
+
+> **角色模型**：`role` 字段 `game`（默认：设计协议，走设计流水线/判据/原子）| `toolkit`（开发协议：harness-dev 任务/ADR/契约维护，不适用设计义务）。框架 task 类型体系与插件角色字段一一对应。
 
 ## 写入面（只追加/创建，不重排）
 

@@ -228,7 +228,7 @@ class HarnessView {
     this.loading = new Set()
     // 注入向导草稿
     this.showInitForm = false
-    this.draft = { dir: '', name: '', genre: '', coreAdd: [], coreRemove: [], divergentAdd: [], divergentRemove: [], notes: '' }
+    this.draft = { dir: '', name: '', genre: '', role: 'game', coreAdd: [], coreRemove: [], divergentAdd: [], divergentRemove: [], notes: '' }
     this.showRunForm = null
     this.runDraft = { title: '', task: 'unit-design', pipeline: '' }
     this.recallQuery = ''
@@ -641,6 +641,7 @@ class HarnessView {
         dir,
         name: this.draft.name.trim() || undefined,
         genre: this.draft.genre || undefined,
+        role: this.draft.role === 'toolkit' ? 'toolkit' : 'game',
         coreAdd: this.draft.coreAdd,
         coreRemove: this.draft.coreRemove,
         divergentAdd: this.draft.divergentAdd,
@@ -648,9 +649,9 @@ class HarnessView {
         notes: this.draft.notes.trim() || undefined,
       })
       if (!result.ok) { this.toast('注入失败：' + result.error); return }
-      this.toast('已注入「' + result.project + '」：' + result.generated.length + ' 项已生成' + (result.skipped.length > 0 ? '，' + result.skipped.length + ' 项已存在跳过' : ''))
+      this.toast('已注入「' + result.project + '」（' + (result.role === 'toolkit' ? '工具·框架开发项目' : '游戏设计项目') + '）：' + result.generated.length + ' 项已生成' + (result.skipped.length > 0 ? '，' + result.skipped.length + ' 项已存在跳过' : ''))
       this.showInitForm = false
-      this.draft = { dir: '', name: '', genre: '', coreAdd: [], coreRemove: [], divergentAdd: [], divergentRemove: [], notes: '' }
+      this.draft = { dir: '', name: '', genre: '', role: 'game', coreAdd: [], coreRemove: [], divergentAdd: [], divergentRemove: [], notes: '' }
       this.cache.projects = undefined
       this.cache.status = undefined
       this.render()
@@ -713,6 +714,20 @@ class HarnessView {
     row2.appendChild(nameInput)
     row2.appendChild(genreSelect)
     form.appendChild(row2)
+
+    // 项目角色：game（设计流水线/判据/原子）vs toolkit（开发协议：ADR/契约维护，不背设计义务）。
+    const roleRow = el('div', 'gdhd-row')
+    roleRow.appendChild(el('span', 'gdhd-meta', '角色'))
+    for (const [value, label] of [['game', '游戏设计项目'], ['toolkit', '工具·框架开发项目']]) {
+      const roleChip = chip(label, value === this.draft.role ? 'info' : 'dim')
+      roleChip.style.cursor = 'pointer'
+      if (this.draft.role === value) roleChip.style.outline = '2px solid var(--dsw-alias-state-business-primary,#2b6cb0)'
+      roleChip.addEventListener('click', () => { this.draft.role = value; this.render() })
+      roleRow.appendChild(roleChip)
+    }
+    form.appendChild(roleRow)
+    form.appendChild(el('div', 'gdhd-note', '开发类型项目（框架/插件/工具仓库）选「工具·框架开发项目」——协议走版本纪律/ADR/契约维护，不适用设计流水线义务。'))
+
     form.appendChild(el('div', 'gdhd-note', '原子覆盖配置（可选，点选切换；不选则按品类包默认）'))
     form.appendChild(this.renderAtomChips('核心池 +原子', 'coreAdd'))
     form.appendChild(this.renderAtomChips('核心池 -原子', 'coreRemove'))
@@ -859,6 +874,8 @@ class HarnessView {
       const line = el('div', 'gdhd-itemline')
       line.appendChild(el('span', 'gdhd-name', entry.project))
       if (entry.profile !== null && entry.profile.genre !== undefined) line.appendChild(chip(entry.profile.genre, 'info'))
+      if (entry.profile !== null && (entry.profile.role === 'toolkit')) line.appendChild(badge('开发项目', 'warn'))
+      else if (entry.profile !== null && entry.profile.role === 'game') line.appendChild(badge('游戏项目', 'info'))
       if (entry.error !== undefined) line.appendChild(badge(entry.error, 'warn'))
       const forgetButton = el('button', 'gdhd-btn gdhd-danger', '移除关注')
       forgetButton.type = 'button'
@@ -1037,11 +1054,20 @@ const TOPBAR_CSS = `
 [${TOPBAR_ATTR}]{height:26px;border:1px solid var(--dsw-alias-border-l1,#d0d3d9);border-radius:7px;
   background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-secondary,#646a73);
   cursor:pointer;font:12px/1 var(--dsw-font-family,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif);
-  padding:0 10px;flex:none;white-space:nowrap;display:inline-flex;align-items:center}
+  padding:0 10px;flex:none;white-space:nowrap;display:inline-flex;align-items:center;position:relative}
 [${TOPBAR_ATTR}]:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,#f2f3f5);color:var(--dsw-alias-label-primary,#1f2329)}
 [${TOPBAR_ATTR}]:disabled{opacity:.5;cursor:default}
 [${TOPBAR_ATTR}][data-connected]{border-color:var(--dsw-alias-state-success-primary,#48bb78);color:var(--dsw-alias-state-success-primary,#48bb78)}
 [${TOPBAR_ATTR}][data-connected]:hover{background:var(--dsw-alias-state-success-bg,rgba(72,187,120,.12))}
+[data-dsh-harness-rolemenu]{position:absolute;top:calc(100% + 4px);right:0;z-index:9998;
+  background:var(--dsw-alias-bg-base,#fff);border:1px solid var(--dsw-alias-border-l1,#d0d3d9);
+  border-radius:8px;box-shadow:var(--dsw-shadow-lv2,0 8px 24px rgba(0,0,0,.12));
+  display:none;flex-direction:column;min-width:210px;padding:4px}
+[data-dsh-harness-rolemenu][data-open]{display:flex}
+[data-dsh-harness-rolemenu] button{background:none;border:none;color:var(--dsw-alias-label-primary,#1f2329);
+  cursor:pointer;font:12px/1.4 inherit;padding:7px 10px;border-radius:6px;text-align:left}
+[data-dsh-harness-rolemenu] button:hover{background:var(--dsw-alias-interactive-bg-hover,#f2f3f5)}
+[data-dsh-harness-rolemenu] .gdhd-role-desc{color:var(--dsw-alias-label-tertiary,#9aa0ae);font-size:11px;border-top:1px solid var(--dsw-alias-separator-primary,#e2e4e9);margin-top:4px;padding:6px 10px 2px}
 `
 
 /** 当前工作区标题：hero「选择工作区」按钮文本，或会话头部面包屑首段。 */
@@ -1116,30 +1142,54 @@ function mountTopbar(view) {
     if (data === null || data.dir === null) return
     if (data.connected) {
       // 已接入：点击打开总控台（与侧边栏入口同路径）。
+      menu.dataset.open = undefined
       if (!view.isOpen() && typeof view.setOpen === 'function') view.setOpen(true)
       return
     }
-    // 未接入：确认防误触。
-    if (!window.confirm('把当前工作区接入 gamedev-harness？\n\n目录：' + data.dir + '\n\n将生成：AGENTS.md 运行协议 + runs/ + 全局注册（品类默认 custom）\n其他项目/对话不受影响。')) return
-    try {
-      const result = await call('/projects/action', {
-        action: 'init',
-        dir: data.dir,
-        name: data.dir.split(/[\\/]/).pop() ?? '',
-        genre: 'custom',
-      })
-      if (!result.ok) {
-        window.alert('接入失败：' + result.error)
-        return
-      }
-      button.textContent = '✓ 已接入'
-      button.setAttribute('data-connected', '')
-      button.title = '已接入 · 点击打开总控台'
-      view.setOpen(true)
-    } catch (error) {
-      window.alert('接入失败：' + error.message)
-    }
+    // 未接入：展开角色选择（防误触：直接点击不执行接入）。
+    menu.dataset.open = menu.dataset.open ? undefined : 'true'
   })
+
+  // 角色选择菜单（防误触：必须先明确角色再确认接入）。
+  const menu = document.createElement('div')
+  menu.setAttribute('data-dsh-harness-rolemenu', '')
+  const menuItem = (label, desc, role) => {
+    const item = el('button', undefined, label)
+    item.type = 'button'
+    item.title = desc
+    item.addEventListener('click', async () => {
+      menu.dataset.open = undefined
+      const title = currentWorkspaceTitle()
+      const data = await call('/workspace-context?title=' + encodeURIComponent(title)).catch(() => null)
+      if (data === null || data.dir === null) return
+      if (!window.confirm('把当前工作区接入为【' + label + '】？\n\n目录：' + data.dir + '\n\n' + desc + '\n其他项目/对话不受影响。')) return
+      try {
+        const result = await call('/projects/action', {
+          action: 'init',
+          dir: data.dir,
+          name: data.dir.split(/[\\/]/).pop() ?? '',
+          genre: 'custom',
+          role,
+        })
+        if (!result.ok) {
+          window.alert('接入失败：' + result.error)
+          return
+        }
+        button.textContent = '✓ 已接入'
+        button.setAttribute('data-connected', '')
+        button.title = '已接入 · 点击打开总控台'
+        view.setOpen(true)
+      } catch (error) {
+        window.alert('接入失败：' + error.message)
+      }
+    })
+    return item
+  }
+  menu.appendChild(menuItem('游戏设计项目', '生成设计协议：设计流水线/判据/原子编排 + runs/检查点 + 回写', 'game'))
+  menu.appendChild(menuItem('工具·框架开发项目', '生成开发协议：版本纪律/ADR/契约维护 + 叙事回写（不背设计义务）', 'toolkit'))
+  const desc = el('div', 'gdhd-role-desc', '这是游戏项目，还是框架/插件/工具开发仓库？')
+  menu.appendChild(desc)
+  button.appendChild(menu)
 
   const place = () => {
     const anchor = document.querySelector('button[aria-label^="访问模式"], button[aria-label^="Access mode"]')
