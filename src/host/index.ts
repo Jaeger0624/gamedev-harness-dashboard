@@ -24,6 +24,8 @@ import {
 } from './pipeline.ts'
 import { recall } from './recall.ts'
 import { atomPropose, readScores, verdictPropose, type AtomProposeInput, type VerdictProposeInput } from './grow.ts'
+import { readSources } from './sources.ts'
+import { readBooks } from './books.ts'
 
 /** Stable cordis plugin name. */
 export const name = 'gamedev-harness-dashboard'
@@ -306,7 +308,26 @@ const scoresTool = defineTool({
   execute: () => toJson(readScores()),
 })
 
+const sourcesTool = defineTool({
+  name: 'harness_sources_list',
+  description: '来源注册表（sources/_INDEX.md）：外部输入沉淀的溯源清单——每条来源的类型/标题/链接/提取日期/沉淀产物（原子/判据/骨架条目）。knowledge-sinking 查重与「来路」追溯用。只读。',
+  parameters: {},
+  output: { schema: { type: 'json' }, render: jsonRender },
+  isConcurrencySafe: () => true,
+  execute: () => toJson(readSources()),
+})
+
 export function apply(ctx: Context): void {
+  // books 读取依赖工作区注册表（books/ 是工作目录级簿记，跨工作区聚合书架）。
+  const booksTool = defineTool({
+    name: 'harness_books_list',
+    description: '书架：跨工作区聚合全部 books/<slug>/book.json 书级状态机——每本书的进度（已读/总节）、状态、游标（读到哪）、产出合计（判据/骨架/原子/经验/弃）、最近阅读时间与读书日志最近轮次。reading task 选书/续读前查询。只读。',
+    parameters: {},
+    output: { schema: { type: 'json' }, render: jsonRender },
+    isConcurrencySafe: () => true,
+    execute: () => toJson(readBooks(ctx.workspaceRegistry?.list() ?? [])),
+  })
+
   // --- tools（可逆：ctx.effect 卸载时注销全部工具）---
   ctx.effect(() => {
     const disposers = [
@@ -328,6 +349,8 @@ export function apply(ctx: Context): void {
       ctx.tools.register(atomProposeTool),
       ctx.tools.register(verdictProposeTool),
       ctx.tools.register(scoresTool),
+      ctx.tools.register(sourcesTool),
+      ctx.tools.register(booksTool),
     ]
     return () => {
       for (const dispose of disposers) dispose()
@@ -342,5 +365,5 @@ export function apply(ctx: Context): void {
     }
   }, 'gamedev-harness-dashboard: routes')
 
-  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：18 个 harness_* 工具 + /api/gamedev-harness（run 流转 + BM25 检索 + 骨架生长）')
+  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：20 个 harness_* 工具 + /api/gamedev-harness（run 流转 + BM25 检索 + 骨架生长 + 来源/书架）')
 }

@@ -13,9 +13,9 @@
  * 全部写入走骨架既有格式：只新增文件 / 追加索引行，不重排历史。
  */
 
-import { appendFile, mkdir, readFile, readdir, writeFile, access } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, readdir, stat, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
-import { harnessRoot, readAtoms } from './reader.ts'
+import { harnessRoot, readAtoms, readNarrative } from './reader.ts'
 
 // ------------------------------------------------------------------ shared
 
@@ -340,4 +340,77 @@ export async function readGrowth(): Promise<Record<string, unknown> | FailResult
     atoms: { candidates, dormant },
     summary: { gaps },
   }
+}
+
+// ------------------------------------------------------------------ growth trend（ROADMAP ⑬）
+
+export interface TrendPoint {
+  date: string
+  skills: number
+  verdicts: number
+  skeleton: number
+  narrative: number
+}
+
+async function birthDate(file: string): Promise<string | null> {
+  try {
+    const s = await stat(file)
+    const ms = s.birthtimeMs > 0 ? s.birthtimeMs : s.mtimeMs
+    const d = new Date(ms)
+    const pad = (v: number) => String(v).padStart(2, '0')
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+  } catch {
+    return null
+  }
+}
+
+async function collectBirthDates(dir: string): Promise<string[]> {
+  const names = await listDir(dir)
+  const dates: string[] = []
+  for (const name of names) {
+    if (!name.endsWith('.md') || name.startsWith('_')) continue
+    const date = await birthDate(join(dir, name))
+    if (date !== null) dates.push(date)
+  }
+  return dates
+}
+
+/**
+ * 骨架生长趋势（按日期的累计计数）：技能原子 / 判据 / 骨架条目按文件创建时间，
+ * 叙事链按条目日期。回答「框架是什么时候、从哪里长出来的」。
+ */
+export async function readGrowthTrend(): Promise<Record<string, unknown> | FailResult> {
+  const root = harnessRoot()
+  const events = new Map<string, { skills: number; verdicts: number; skeleton: number; narrative: number }>()
+  const bump = (date: string, key: 'skills' | 'verdicts' | 'skeleton' | 'narrative') => {
+    const entry = events.get(date) ?? { skills: 0, verdicts: 0, skeleton: 0, narrative: 0 }
+    entry[key] += 1
+    events.set(date, entry)
+  }
+
+  for (const date of await collectBirthDates(join(root, 'atoms', 'skills'))) bump(date, 'skills')
+  for (const date of await collectBirthDates(join(root, 'verdicts'))) bump(date, 'verdicts')
+  const skeletonDir = join(root, 'skeleton')
+  for (const block of (await listDir(skeletonDir)).filter(n => !n.startsWith('_'))) {
+    for (const date of await collectBirthDates(join(skeletonDir, block))) bump(date, 'skeleton')
+  }
+  const narrative = await readNarrative(50)
+  if (narrative.ok) {
+    for (const entry of narrative.entries) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) bump(entry.date, 'narrative')
+    }
+  }
+
+  const points: TrendPoint[] = []
+  const totals = { skills: 0, verdicts: 0, skeleton: 0, narrative: 0 }
+  for (const date of [...events.keys()].sort()) {
+    const day = events.get(date)
+    if (day === undefined) continue
+    totals.skills += day.skills
+    totals.verdicts += day.verdicts
+    totals.skeleton += day.skeleton
+    totals.narrative += day.narrative
+    points.push({ date, ...totals })
+  }
+  return { ok: true, root, points, totals }
 }

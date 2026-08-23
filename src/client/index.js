@@ -4,11 +4,13 @@
  * Main-area dashboard (task-board / dsh-ssh precedent): a sidebar entry row
  * ("Harness 总控台") toggles a full-page view mounted as a direct child of the
  * conversation column ([data-pane=conversation] / [class*=centerCol]),
- * mutually exclusive with the task-board and ssh views. Four tabs:
- *   概览 —— 骨架统计卡片、最近更新、活跃项目、叙事链最近 3 条
+ * mutually exclusive with the task-board and ssh views. Six tabs:
+ *   概览 —— 骨架统计卡片、生长趋势、最近更新、活跃项目、叙事链最近 3 条
  *   原子 —— 品类亲和度矩阵 + 技能原子列表（可展开完整操作指引）
  *   判据 —— 判据列表（内容/适用/有效性记录，可展开）
+ *   读书 —— 书架视图（书级状态机：进度/游标/产出合计/章节热力）
  *   项目 —— 项目画像（品类 + 原子覆盖配置）
+ *   生长 —— 来路（sources 血缘 + 叙事链时间线）+ 去路（缺口看板·轨道标注）
  * All data flows through the same-origin /api/gamedev-harness route family.
  *
  * Plain JS on purpose: the client bundle contract (window.__ModuleLoader__
@@ -154,6 +156,17 @@ html[${ACTIVE_ATTR}]:not([data-dsh-taskboard-active]):not([data-dsh-ssh-active])
 .gdhd-col-count{color:var(--dsw-alias-label-tertiary,#9aa0ae);font-size:11px;margin-left:auto;flex:none}
 .gdhd-progress{height:4px;border-radius:2px;background:var(--dsw-alias-border-l2,#e2e4e9);overflow:hidden;flex:1;min-width:60px}
 .gdhd-progress>i{display:block;height:100%;background:var(--dsw-alias-state-warn-primary,#ed8936);border-radius:2px}
+
+/* 读书 tab：章节热力条 + 生长趋势图 */
+.gdhd-heat{display:flex;flex-wrap:wrap;gap:2px;margin-top:6px}
+.gdhd-heat i{width:9px;height:9px;border-radius:2px;background:var(--dsw-alias-border-l2,#e2e4e9);flex:none}
+.gdhd-heat i[data-s=done]{background:var(--dsw-alias-state-success-primary,#48bb78)}
+.gdhd-heat i[data-s=reading]{background:var(--dsw-alias-state-business-primary,#2b6cb0)}
+.gdhd-heat i[data-s=skipped]{background:var(--dsw-alias-label-tertiary,#9aa0ae);opacity:.45}
+.gdhd-heat i[data-s=revisit]{background:var(--dsw-alias-state-warn-primary,#ed8936)}
+.gdhd-heat i[data-cursor]{outline:2px solid var(--dsw-alias-state-business-primary,#2b6cb0);outline-offset:1px}
+.gdhd-trend{width:100%;height:auto;display:block;margin-top:4px}
+.gdhd-src-products{font-size:12px;color:var(--dsw-alias-label-secondary,#646a73);margin-top:4px;white-space:pre-wrap;word-break:break-word}
 `
 
 // ---------------------------------------------------------------- helpers
@@ -223,6 +236,7 @@ class HarnessView {
       { id: 'overview', label: '概览' },
       { id: 'atoms', label: '原子' },
       { id: 'verdicts', label: '判据' },
+      { id: 'books', label: '读书' },
       { id: 'projects', label: '项目' },
       { id: 'growth', label: '生长' },
     ]
@@ -319,6 +333,7 @@ class HarnessView {
     if (this.active === 'overview') this.renderOverview(data)
     else if (this.active === 'atoms') this.renderAtoms(data)
     else if (this.active === 'verdicts') this.renderVerdicts(data)
+    else if (this.active === 'books') this.renderBooks(data)
     else if (this.active === 'projects') this.renderProjects(data)
     else if (this.active === 'growth') this.renderGrowth(data)
   }
@@ -384,6 +399,86 @@ class HarnessView {
     }
   }
 
+  /** 生长趋势（ROADMAP ⑬）：按日期的累计计数折线（技能原子/判据/骨架条目/叙事链）。 */
+  async loadTrendInto(container) {
+    container.textContent = ''
+    try {
+      const data = await call('/growth-trend')
+      if (!data.ok) { container.appendChild(el('div', 'gdhd-meta', '读取失败：' + data.error)); return }
+      if (data.points.length === 0) { container.appendChild(el('div', 'gdhd-meta', '尚无生长记录')); return }
+      container.appendChild(this.renderTrendChart(data.points))
+      const totals = data.totals
+      const legend = el('div', 'gdhd-row')
+      const defs = [
+        ['技能原子', totals.skills, 'var(--dsw-alias-state-business-primary,#2b6cb0)'],
+        ['判据', totals.verdicts, 'var(--dsw-alias-state-success-primary,#48bb78)'],
+        ['骨架条目', totals.skeleton, 'var(--dsw-alias-state-warn-primary,#ed8936)'],
+        ['叙事链', totals.narrative, 'var(--dsw-alias-label-tertiary,#9aa0ae)'],
+      ]
+      for (const [label, n, color] of defs) {
+        const item = el('span', 'gdhd-meta', '■ ' + label + ' ' + n)
+        item.style.color = color
+        legend.appendChild(item)
+      }
+      container.appendChild(legend)
+    } catch (error) {
+      container.appendChild(el('div', 'gdhd-meta', '读取失败：' + error.message))
+    }
+  }
+
+  /** 纯 SVG 折线图（无依赖）：x = 日期（按点序号），y = 累计计数。 */
+  renderTrendChart(points) {
+    const W = 640, H = 150, PAD_L = 28, PAD_R = 10, PAD_T = 8, PAD_B = 20
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H)
+    svg.setAttribute('class', 'gdhd-trend')
+    const maxY = Math.max(1, ...points.map(p => Math.max(p.skills, p.verdicts, p.skeleton, p.narrative)))
+    const x = (i) => PAD_L + (points.length === 1 ? (W - PAD_L - PAD_R) / 2 : i * (W - PAD_L - PAD_R) / (points.length - 1))
+    const y = (v) => PAD_T + (H - PAD_T - PAD_B) * (1 - v / maxY)
+
+    // y 轴参考线（最大值/一半）。
+    const axisColor = 'var(--dsw-alias-border-l2,#e2e4e9)'
+    for (const v of [0, Math.round(maxY / 2), maxY]) {
+      const line = document.createElementNS(ns, 'line')
+      line.setAttribute('x1', PAD_L); line.setAttribute('x2', W - PAD_R)
+      line.setAttribute('y1', y(v)); line.setAttribute('y2', y(v))
+      line.setAttribute('stroke', axisColor); line.setAttribute('stroke-dasharray', '3 3')
+      svg.appendChild(line)
+      const label = document.createElementNS(ns, 'text')
+      label.setAttribute('x', 2); label.setAttribute('y', y(v) + 3)
+      label.setAttribute('font-size', '9'); label.setAttribute('fill', 'var(--dsw-alias-label-tertiary,#9aa0ae)')
+      label.textContent = String(v)
+      svg.appendChild(label)
+    }
+
+    const series = [
+      ['skills', 'var(--dsw-alias-state-business-primary,#2b6cb0)'],
+      ['verdicts', 'var(--dsw-alias-state-success-primary,#48bb78)'],
+      ['skeleton', 'var(--dsw-alias-state-warn-primary,#ed8936)'],
+      ['narrative', 'var(--dsw-alias-label-tertiary,#9aa0ae)'],
+    ]
+    for (const [key, color] of series) {
+      const poly = document.createElementNS(ns, 'polyline')
+      poly.setAttribute('points', points.map((p, i) => x(i) + ',' + y(p[key])).join(' '))
+      poly.setAttribute('fill', 'none')
+      poly.setAttribute('stroke', color)
+      poly.setAttribute('stroke-width', '1.6')
+      svg.appendChild(poly)
+    }
+
+    // x 轴首尾日期。
+    for (const [i, anchor] of [[0, 'start'], [points.length - 1, 'end']]) {
+      const label = document.createElementNS(ns, 'text')
+      label.setAttribute('x', x(i)); label.setAttribute('y', H - 6)
+      label.setAttribute('font-size', '9'); label.setAttribute('text-anchor', anchor)
+      label.setAttribute('fill', 'var(--dsw-alias-label-tertiary,#9aa0ae)')
+      label.textContent = points[i].date
+      svg.appendChild(label)
+    }
+    return svg
+  }
+
   renderOverview(status) {
     // 记忆河检索框 + 结果区。
     const searchRow = el('div', 'gdhd-row')
@@ -422,6 +517,13 @@ class HarnessView {
     }
     this.body.appendChild(grid)
 
+    // 生长趋势（ROADMAP ⑬）：框架什么时候、从哪里长出来的。
+    this.body.appendChild(el('div', 'gdhd-section', '生长趋势（累计）'))
+    const trendCard = el('div', 'gdhd-card')
+    trendCard.appendChild(el('div', 'gdhd-empty', '加载中…'))
+    this.body.appendChild(trendCard)
+    void this.loadTrendInto(trendCard)
+
     this.body.appendChild(el('div', 'gdhd-section', '最近更新'))
     if (status.recentUpdates.length === 0) this.body.appendChild(el('div', 'gdhd-empty', '暂无更新'))
     for (const item of status.recentUpdates) {
@@ -455,7 +557,14 @@ class HarnessView {
       this.body.appendChild(card)
     }
 
-    this.body.appendChild(el('div', 'gdhd-section', '叙事链最近 ' + status.narrative.length + ' 条'))
+    const narrativeHead = el('div', 'gdhd-row')
+    narrativeHead.appendChild(el('span', 'gdhd-section', '叙事链最近 ' + status.narrative.length + ' 条'))
+    const allTimeline = el('button', 'gdhd-btn', '全部时间线 →')
+    allTimeline.type = 'button'
+    allTimeline.title = '完整叙事链时间线在「生长」tab 的来路区'
+    allTimeline.addEventListener('click', () => this.switchTo('growth'))
+    narrativeHead.appendChild(allTimeline)
+    this.body.appendChild(narrativeHead)
     for (const entry of status.narrative) {
       const card = el('div', 'gdhd-card')
       const row = el('div', 'gdhd-row')
@@ -728,6 +837,93 @@ class HarnessView {
       grid.appendChild(item)
     }
     this.body.appendChild(grid)
+  }
+
+  // ---- 读书（G-05：书架视图——书级状态机的可视化）----
+
+  bookStatusTone(status) {
+    if (status === 'reading') return 'info'
+    if (status === 'finished') return 'ok'
+    if (status === 'paused') return 'warn'
+    return 'dim'
+  }
+
+  renderBooks(data) {
+    const headRow = el('div', 'gdhd-row')
+    headRow.appendChild(el('span', 'gdhd-name', '书架（' + data.books.length + '）'))
+    headRow.appendChild(el('span', 'gdhd-meta', '跨 ' + data.scanned + ' 个工作区聚合'))
+    this.body.appendChild(headRow)
+    this.body.appendChild(el('div', 'gdhd-note', '书 = 持久状态对象（books/<slug>/book.json）：一次会话 = 一节阅读轮，一轮一轮交流取舍。绿=已读 蓝=在读 橙=重读 灰=未读/跳过，蓝框=游标。'))
+
+    if (data.books.length === 0) {
+      this.body.appendChild(el('div', 'gdhd-empty', '书架空——在任意工作区按 books/<slug>/ 规范入库一本书后出现'))
+      return
+    }
+    for (const book of data.books) {
+      const card = el('div', 'gdhd-atom-card')
+      const head = el('div', 'gdhd-atom-head')
+      head.appendChild(el('span', 'gdhd-atom-name', book.title))
+      head.appendChild(badge(book.status, this.bookStatusTone(book.status)))
+      head.appendChild(chip(book.workspace, 'div'))
+      card.appendChild(head)
+      if (book.author !== '') card.appendChild(el('div', 'gdhd-meta', book.author))
+
+      // 进度条：已读节 / 总节。
+      const pct = book.counts.total > 0 ? Math.round(book.counts.done / book.counts.total * 100) : 0
+      const progRow = el('div', 'gdhd-row')
+      progRow.appendChild(el('span', 'gdhd-meta', '已读 ' + book.counts.done + '/' + book.counts.total + ' 节（' + pct + '%）'))
+      const bar = el('div', 'gdhd-progress')
+      const fill = el('i')
+      fill.style.width = pct + '%'
+      fill.style.background = 'var(--dsw-alias-state-success-primary,#48bb78)'
+      bar.appendChild(fill)
+      progRow.appendChild(bar)
+      card.appendChild(progRow)
+
+      // 游标与轮次。
+      const meta = []
+      if (book.cursorTitles.length > 0) meta.push('游标：' + book.cursorTitles.join('、'))
+      meta.push('阅读轮 ×' + book.summary.rounds)
+      meta.push('接受 ' + book.summary.accepted + ' / 拒 ' + book.summary.rejected + ' / 搁置 ' + book.summary.deferred)
+      if (book.lastReadAt !== null) meta.push('最近阅读 ' + book.lastReadAt)
+      card.appendChild(el('div', 'gdhd-meta', meta.join(' · ')))
+
+      // 产出合计（沉淀统计）。
+      const yRow = el('div', 'gdhd-row')
+      yRow.appendChild(el('span', 'gdhd-meta', '产出'))
+      const yields = [['判据', book.yields.verdicts], ['骨架', book.yields.skeleton], ['原子', book.yields.atoms], ['经验', book.yields.insights], ['弃', book.yields.rejects]]
+      for (const [label, n] of yields) {
+        if (n > 0) yRow.appendChild(chip(label + ' ×' + n, label === '弃' ? 'dim' : 'core'))
+      }
+      if (yRow.children.length === 1) yRow.appendChild(el('span', 'gdhd-meta', '尚无'))
+      card.appendChild(yRow)
+
+      // 展开详情：章节热力条 + 读书日志最近轮次 + 未读清单。
+      const detail = el('div', 'gdhd-detail')
+      detail.appendChild(el('div', 'gdhd-meta', '章节热力（' + book.counts.total + ' 节）'))
+      const heat = el('div', 'gdhd-heat')
+      for (const s of book.sections) {
+        const sq = el('i')
+        sq.dataset.s = s.status
+        if (book.cursor.includes(s.id)) sq.dataset.cursor = '1'
+        sq.title = s.id + ' ' + s.title + '（' + s.status + (s.yieldTotal > 0 ? '，产出 ' + s.yieldTotal : '') + '）'
+        heat.appendChild(sq)
+      }
+      detail.appendChild(heat)
+      if (book.logRounds.length > 0) {
+        detail.appendChild(el('div', 'gdhd-meta', '读书日志最近 ' + book.logRounds.length + ' 轮'))
+        for (const round of book.logRounds) detail.appendChild(el('div', 'gdhd-meta', '· ' + round))
+      }
+      const unread = book.sections.filter(s => s.status === 'unread' || s.status === 'revisit')
+      if (unread.length > 0) {
+        detail.appendChild(el('div', 'gdhd-meta', '未读清单（' + unread.length + '，前 8）'))
+        for (const s of unread.slice(0, 8)) detail.appendChild(el('div', 'gdhd-note', '· ' + s.id + ' ' + s.title))
+      }
+      card.appendChild(detail)
+      card.appendChild(el('div', 'gdhd-meta', '点击展开章节热力 / 日志').style.textAlign = 'right')
+      card.addEventListener('click', () => toggleOpen(card))
+      this.body.appendChild(card)
+    }
   }
 
   // ---- 项目 ----
@@ -1057,32 +1253,110 @@ class HarnessView {
     }
   }
 
-  // ---- 生长（ROADMAP ⑫：骨架生长待办看板）----
+  // ---- 生长（来路 + 去路：双轨生长全景）----
+
+  /** 来路·来源血缘（sources/ 注册表）：每条外部输入长出了什么。 */
+  async loadSourcesInto(container) {
+    container.textContent = ''
+    try {
+      const data = await call('/sources')
+      if (!data.ok) { container.appendChild(el('div', 'gdhd-meta', data.error)); return }
+      for (const src of data.sources) {
+        const card = el('div', 'gdhd-card')
+        const row = el('div', 'gdhd-row')
+        row.appendChild(el('span', 'gdhd-name', src.title !== '' ? src.title : src.slug))
+        if (src.type !== '') row.appendChild(badge(src.type, 'info'))
+        if (src.extractedAt !== '') row.appendChild(el('span', 'gdhd-meta', src.extractedAt))
+        card.appendChild(row)
+        if (src.products !== '') {
+          card.appendChild(el('div', 'gdhd-meta', '沉淀产物'))
+          card.appendChild(el('div', 'gdhd-src-products', src.products))
+        }
+        if (src.location !== '') card.appendChild(el('div', 'gdhd-note', '📍 ' + src.location))
+        if (src.note !== '') card.appendChild(el('div', 'gdhd-note', src.note))
+        container.appendChild(card)
+      }
+      if (data.sources.length === 0) container.appendChild(el('div', 'gdhd-meta', 'sources/_INDEX.md 尚无登记条目'))
+    } catch (error) {
+      container.appendChild(el('div', 'gdhd-meta', '读取失败：' + error.message))
+    }
+  }
+
+  /** 来路·叙事链全量时间线（ROADMAP ⑩）：可展开全文。 */
+  async loadTimelineInto(container) {
+    container.textContent = ''
+    try {
+      const data = await call('/narrative?n=50')
+      if (!data.ok) { container.appendChild(el('div', 'gdhd-meta', '读取失败：' + data.error)); return }
+      const entries = data.entries.slice().reverse() // 最新在前
+      for (const entry of entries) {
+        const card = el('div', 'gdhd-item')
+        const row = el('div', 'gdhd-itemline')
+        row.appendChild(badge(entry.date, 'info'))
+        row.appendChild(el('span', 'gdhd-name', entry.title.replace(/^\d{4}-\d{2}-\d{2}\s*/, '')))
+        card.appendChild(row)
+        const body = entry.lines.map(line => line.trimEnd()).join('\n').trim()
+        if (body !== '') {
+          const summary = entry.lines.find(line => line.includes('做了什么'))
+          if (summary !== undefined) card.appendChild(el('div', 'gdhd-clamp', summary.replace(/^-\s*/, '').trim()))
+          const detail = el('div', 'gdhd-detail')
+          detail.appendChild(el('pre', 'gdhd-pre', body))
+          card.appendChild(detail)
+        }
+        card.addEventListener('click', () => toggleOpen(card))
+        container.appendChild(card)
+      }
+    } catch (error) {
+      container.appendChild(el('div', 'gdhd-meta', '读取失败：' + error.message))
+    }
+  }
 
   renderGrowth(data) {
     const gaps = data.summary?.gaps ?? 0
     const headCard = el('div', 'gdhd-card')
     const headRow = el('div', 'gdhd-row')
-    headRow.appendChild(el('span', 'gdhd-name', '骨架生长待办'))
+    headRow.appendChild(el('span', 'gdhd-name', '生长全景'))
     headRow.appendChild(gaps > 0 ? badge(gaps + ' 项缺口', 'warn') : badge('暂无缺口', 'ok'))
     headCard.appendChild(headRow)
-    headCard.appendChild(el('div', 'gdhd-note', '「下一步该长什么」一眼视图：骨架三块 / 缺失流水线 / 未开垦原语 / 候选原子 / 休眠原子。全部从骨架既有文件动态聚合，框架补齐后此处自动消失。'))
+    headCard.appendChild(el('div', 'gdhd-note', '框架有两条生长轨：复盘轨（真实 run 阶段 5 回顾）与输入轨（读书/文章/讲座的圈选沉淀，knowledge-sinking）。来路 = 每条来源长出了什么；去路 = 下一步该长什么（缺口按生长轨标注）。'))
     this.body.appendChild(headCard)
 
+    // ============================== 来路 ==============================
+    this.body.appendChild(el('div', 'gdhd-section', '来路 · 生长血缘（sources/ 注册表）'))
+    const sourcesWrap = el('div')
+    sourcesWrap.appendChild(el('div', 'gdhd-empty', '加载中…'))
+    this.body.appendChild(sourcesWrap)
+    void this.loadSourcesInto(sourcesWrap)
+
+    this.body.appendChild(el('div', 'gdhd-section', '来路 · 叙事链时间线（点击展开全文）'))
+    const timelineWrap = el('div')
+    timelineWrap.appendChild(el('div', 'gdhd-empty', '加载中…'))
+    this.body.appendChild(timelineWrap)
+    void this.loadTimelineInto(timelineWrap)
+
+    // ============================== 去路 ==============================
+    this.body.appendChild(el('div', 'gdhd-section', '去路 · 骨架生长待办（全部动态聚合，补齐后自动消失）'))
+
     // 知识骨架三块（空目录 = 待生长）。
-    this.body.appendChild(el('div', 'gdhd-section', '知识骨架三块'))
+    const skHead = el('div', 'gdhd-row')
+    skHead.appendChild(el('span', 'gdhd-section', '知识骨架三块'))
+    skHead.appendChild(chip('双轨：复盘 run 或外部输入圈选', 'core'))
+    this.body.appendChild(skHead)
     for (const block of data.skeleton) {
       const card = el('div', 'gdhd-card')
       const line = el('div', 'gdhd-row')
       line.appendChild(el('span', 'gdhd-name', block.id))
       line.appendChild(block.growing ? badge(block.files + ' 篇', 'ok') : badge('待生长', 'warn'))
       card.appendChild(line)
-      if (!block.growing) card.appendChild(el('div', 'gdhd-note', '从真实设计复盘中生长（禁止批量编造）——下一次 run 的阶段 5 回顾是它的生长入口。'))
+      if (!block.growing) card.appendChild(el('div', 'gdhd-note', '生长来源 = 真实设计复盘 或 外部输入（书/文章/讲座）——皆须带来源 + 你的圈选确认（knowledge-sinking 规范，禁止编造）。'))
       this.body.appendChild(card)
     }
 
     // 流水线缺口：品类包引用但文件不存在。
-    this.body.appendChild(el('div', 'gdhd-section', '流水线'))
+    const plHead = el('div', 'gdhd-row')
+    plHead.appendChild(el('span', 'gdhd-section', '流水线'))
+    plHead.appendChild(chip('框架开发：harness-dev 任务', 'div'))
+    this.body.appendChild(plHead)
     const pl = el('div', 'gdhd-card')
     const existRow = el('div', 'gdhd-row')
     existRow.appendChild(el('span', 'gdhd-meta', '已有'))
@@ -1100,7 +1374,10 @@ class HarnessView {
     this.body.appendChild(pl)
 
     // 未开垦原语。
-    this.body.appendChild(el('div', 'gdhd-section', '未开垦原语（' + data.primitives.uncultivated.length + '/' + data.primitives.total + '）'))
+    const uncHead = el('div', 'gdhd-row')
+    uncHead.appendChild(el('span', 'gdhd-section', '未开垦原语（' + data.primitives.uncultivated.length + '/' + data.primitives.total + '）'))
+    uncHead.appendChild(chip('双轨提议 · 转正须 3 次 run', 'core'))
+    this.body.appendChild(uncHead)
     const uncCard = el('div', 'gdhd-card')
     if (data.primitives.uncultivated.length === 0) {
       uncCard.appendChild(el('div', 'gdhd-note', '✓ 全部认知原语领域都已长出技能原子'))
@@ -1108,12 +1385,15 @@ class HarnessView {
       const row = el('div', 'gdhd-row')
       for (const p of data.primitives.uncultivated) row.appendChild(chip(p.title.replace(/[（(].*$/, '').trim() + ' (' + p.id + ')', 'dim'))
       uncCard.appendChild(row)
-      uncCard.appendChild(el('div', 'gdhd-note', '这些认知原语领域还没长出技能原子——run 回顾中反复出现的操作可用 harness_atom_propose 固化。'))
+      uncCard.appendChild(el('div', 'gdhd-note', 'run 回顾中反复出现的操作、或外部输入提取的动作，可用 harness_atom_propose 提议——[候选] 转正仍需 3 次真实 run 验证（慢通道铁律）。'))
     }
     this.body.appendChild(uncCard)
 
     // 候选原子（转正验证进度）。
-    this.body.appendChild(el('div', 'gdhd-section', '候选原子（转正验证）'))
+    const candHead = el('div', 'gdhd-row')
+    candHead.appendChild(el('span', 'gdhd-section', '候选原子（转正验证）'))
+    candHead.appendChild(chip('慢通道：仅真实 run', 'dim'))
+    this.body.appendChild(candHead)
     if (data.atoms.candidates.length === 0) {
       const none = el('div', 'gdhd-card')
       none.appendChild(el('div', 'gdhd-note', '✓ 没有待验证的候选原子'))
@@ -1135,7 +1415,10 @@ class HarnessView {
     }
 
     // 休眠原子（亲和度矩阵 dormant 并集）。
-    this.body.appendChild(el('div', 'gdhd-section', '休眠原子（' + data.atoms.dormant.length + '）'))
+    const dormHead = el('div', 'gdhd-row')
+    dormHead.appendChild(el('span', 'gdhd-section', '休眠原子（' + data.atoms.dormant.length + '）'))
+    dormHead.appendChild(chip('对应品类 run 激活', 'div'))
+    this.body.appendChild(dormHead)
     if (data.atoms.dormant.length === 0) {
       const none = el('div', 'gdhd-card')
       none.appendChild(el('div', 'gdhd-note', '✓ 没有休眠原子'))
