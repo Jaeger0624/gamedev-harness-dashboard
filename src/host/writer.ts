@@ -61,6 +61,11 @@ function toolkitTemplate(opts: { project: string; root: string }): string {
 > 全局骨架挂载点：\`${opts.root}\`（记作 \`$HARNESS\`）。骨架本体跨项目唯一。
 > **项目角色 = toolkit**：本仓库服务于 harness 自身（框架/插件/契约/开发）——**不适用**游戏设计流水线、判据挂载、检查点与减法义务（那些属于 game 角色项目）。
 
+## 0.0 启动铁律（2026-08-24 定案）
+
+任何会话启动**按序执行**：①读本文件（运行时协议，toolkit 角色）②**读 \`$HARNESS/FRAMEWORK-MIND.md\` 完整段**（架构精神/三实体矩阵/红线——不得跳）③按任务数据入口恢复（开发→git status/ADR 索引；读书→book.json+日志）④本轨规范（harness-dev→§2 注入；涉及原子判定→GOVERNANCE 四维+边界四问）。
+**启动自检**：①三实体（骨架/判据/原子）区别一句话？②本次判定依据是执行文本还是名字？
+
 ## 0. 最高原则
 
 harness 不替你思考。它只改变出发时的起点与方向。本协议让"按流程走"不依赖执行者自觉。
@@ -105,13 +110,23 @@ harness 不替你思考。它只改变出发时的起点与方向。本协议让
 }
 
 /** 生成项目根目录的 AGENTS.md 运行协议（指向全局骨架）。 */
-function agentsTemplate(opts: { project: string; root: string; genre: string; core: string[]; divergent: string[] }): string {
+function agentsTemplate(opts: { project: string; root: string; dir: string; genre: string; core: string[]; divergent: string[] }): string {
   const coreLine = opts.core.length > 0 ? opts.core.join('、') : '（按品类包默认）'
   const divergentLine = opts.divergent.length > 0 ? opts.divergent.join('、') : '（按品类包默认）'
   return `# AGENTS.md — ${opts.project} 运行协议
 
 > 本文件由 gamedev-harness-dashboard 生成（接入 harness 的运行时入口）。任何 agent（WorkBuddy / Codex / Claude Code / DSH 等）进入本项目，必须先读本文件，并按本文件定义的协议行动。
 > 全局骨架挂载点：\`${opts.root}\`（以下记作 \`$HARNESS\`）。骨架本体跨项目唯一，判据/原子的评分与演化只发生在全局层。
+
+## 0.0 启动铁律（2026-08-24 定案：防"新会话忘记架构精神"）
+
+任何会话启动**按序执行**，顺序不得颠倒：
+1. 读本文件（运行时协议）
+2. **读 \`$HARNESS/FRAMEWORK-MIND.md\` 完整段**（架构精神/三实体矩阵/红线——不得跳、不得只读指针）
+3. 按任务数据入口恢复（设计→run 检查点+叙事链；读书→book.json+读书日志+书地图）
+4. 本轨规范（unit-design/design-review→流水线+管道当前阶段指定原子/判据；reading→READING-PROTOCOL §1+§3.3；涉及原子判定→GOVERNANCE 四维+边界四问）
+
+**启动自检**（说不出口=未完成启动）：①三实体（骨架/判据/原子）区别一句话？②本次判定依据是执行文本还是名字？
 
 ## 0. 最高原则（不可妥协）
 
@@ -134,7 +149,7 @@ harness 不替你思考。它只改变你出发时的**起点**（记忆/上下�
 **\`unit-design\` / \`design-review\` 必读**（按序）：
 1. 本文件（运行协议）
 2. \`$HARNESS/HARNESS.md\`（总纲与白盒五原理）
-3. \`$HARNESS/memory/narrative-chain.md\` 最近 3 条（记忆流：上次从哪出发）
+3. 叙事链最近 3 条（按当前作用域：项目 run = 项目链 \`${opts.dir}/narrative-chain.md\` + 全局链 \`$HARNESS/memory/narrative-chain/_MAIN.md\`；框架/读书 = 全局链；归档区默认不注入）
 4. \`$HARNESS/packs/${opts.genre}/PACK.md\`（原子编排与品类判据）
 5. 流水线文件（阶段与原子清单）
 6. 流水线当前阶段指定的原子文件 \`$HARNESS/atoms/*.md\`、判据文件 \`$HARNESS/verdicts/*.md\`
@@ -144,16 +159,16 @@ harness 不替你思考。它只改变你出发时的**起点**（记忆/上下�
 - 与当前设计对象无关的品类包
 - 环境原况、磁盘状态等与"当下设计判断"无关的噪音
 
-**\`incubation\` 必读**：本文件、HARNESS.md、narrative-chain.md 最近 3 条。原子池按需发散，不定清单。
+**\`incubation\` 必读**：本文件、HARNESS.md、当前作用域叙事链最近 3 条。原子池按需发散，不定清单。
 
 ## 3. 义务条款（所有非 free task 适用）
 
 1. **检查点义务**：流水线每完成一个阶段，产出文件写入 \`runs/<YYYY-MM-DD>-<任务名>/\`，文件名对齐阶段编号（\`00-fact-sheet\` … \`05-review\`）。禁止跳阶段、禁止合并产出。
 2. **判据挂载义务**：设计初稿中每个关键决策必须挂至少一条 \`$HARNESS/verdicts/\` 判据作为依据；无判据可挂时，在回顾阶段提出新判据候选。
 3. **回写义务**（阶段 5 回顾自检时执行）：
-   - 原子使用记录追加到 \`$HARNESS/memory/narrative-chain.md\` 对应条目的"原子使用明细"段
+   - 原子使用记录追加到当前作用域叙事链（项目 run：项目链 \`${opts.dir}/narrative-chain.md\`；框架/读书：\`$HARNESS/memory/narrative-chain/_MAIN.md\`）对应条目的"原子使用明细"段
    - 判据有效性记录追加到 \`$HARNESS/verdicts/<对应判据>.md\`
-   - 叙事摘要追加到 \`$HARNESS/memory/narrative-chain.md\`（格式见该文件头部）
+   - 叙事摘要追加到当前作用域叙事链（格式见 \`$HARNESS/memory/narrative-chain/_MAIN.md\` 头部；项目 run 同时写项目链）
 4. **事实义务**：设计对象的事实信息（现有机制/卡池/社区共识）必须先检索核实，禁止臆测。检索结论入 \`00-fact-sheet.md\` 并注明来源。
 5. **减法义务**：终稿前必须逐效果自问"删掉它快乐会不会塌"，减法记录入终稿。
 
@@ -178,6 +193,35 @@ harness 不替你思考。它只改变你出发时的**起点**（记忆/上下�
 - 本仓库（项目仓）：框架文档 + runs/ 存档，每次 run 完成后提交
 - 全局骨架（\`$HARNESS\`）：每次回写后提交
 - Commit message 遵循 conventional commits（feat/fix/docs/refactor/chore）
+`
+}
+
+/** 项目叙事链骨架（分层记忆：项目私有决策史；全局链只记框架/读书/跨项目）。 */
+function chainTemplate(opts: { project: string }): string {
+  return `# 叙事链（narrative-chain）· ${opts.project}
+
+> Append-only。每条记录 = 一次设计 run 的"纪录片"：做了什么决策、为什么、搁置了什么。
+> **本文件 = 项目链**（该项目私有决策史；框架/读书/跨项目 → 全局链 \`$HARNESS/memory/narrative-chain/_MAIN.md\`）。
+> **读取规则**：进入设计 task 时读**当前作用域**最近 3 条（项目 run = 本链 + 全局链）+ 按主题检索。
+> **出发自**：每条可带 \`出发自：<日期+标题>\`；推翻旧决策时指向被推翻条目（对方标注 ⏳已取代）；归档判定 = 是否仍被活跃条目出发引用。
+> **归档**：主题终了 + 无活跃引用 → 回写时提议「归档候选」→ 用户确认 → 移全局 \`archive/\`（可溯源不占来路）。
+> 原始证据在对应 run 的检查点存档里，此处只存"来路"。
+> 格式：
+
+\`\`\`
+## [日期] 任务名（域标签 / 品类 / 流水线）
+- 出发自：<日期+标题，可空 = 全新主题起点>
+- 做了什么：一句话
+- 关键决策与理由：2-4 条
+- 搁置/遗留：当时没做、为什么
+- 长出的东西：新判据/新原子/骨架修改（附路径）
+\`\`\`
+
+域标签：\`[project:<slug>]\` 本项目 run。
+
+---
+
+（首条记录 = 首次设计 run 开始时写入。）
 `
 }
 
@@ -228,6 +272,7 @@ export async function initProject(options: InitOptions): Promise<InitResult | Wr
         : agentsTemplate({
           project,
           root: root.replaceAll('\\', '/'),
+          dir: dir.replaceAll('\\', '/'),
           genre,
           core: overrides.core_atoms_add,
           divergent: overrides.divergent_atoms_add,
@@ -240,6 +285,14 @@ export async function initProject(options: InitOptions): Promise<InitResult | Wr
   const runsDir = join(dir, 'runs')
   await mkdir(runsDir, { recursive: true })
   generated.push(runsDir)
+
+  // Project narrative chain (layered memory: project = own chain; global chain
+  // only for framework/reading/cross-project). Created once at bootstrap.
+  const chainPath = join(dir, 'narrative-chain.md')
+  if (!await exists(chainPath)) {
+    await writeFile(chainPath, chainTemplate({ project }), 'utf8')
+    generated.push(chainPath)
+  }
 
   const marker = {
     project,
