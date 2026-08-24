@@ -26,6 +26,7 @@ import { recall } from './recall.ts'
 import { atomPropose, readScores, verdictPropose, type AtomProposeInput, type VerdictProposeInput } from './grow.ts'
 import { readSources } from './sources.ts'
 import { readBooks } from './books.ts'
+import { setupSessionBootstrap } from './session-bootstrap.ts'
 
 /** Stable cordis plugin name. */
 export const name = 'gamedev-harness-dashboard'
@@ -365,5 +366,11 @@ export function apply(ctx: Context): void {
     }
   }, 'gamedev-harness-dashboard: routes')
 
-  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：20 个 harness_* 工具 + /api/gamedev-harness（run 流转 + BM25 检索 + 骨架生长 + 来源/书架）')
+  // --- 会话启动链（可逆：热重载安全）---
+  ctx.effect(() => {
+    const dispose = setupSessionBootstrap(ctx)
+    return () => dispose()
+  }, 'gamedev-harness-dashboard: session-bootstrap')
+
+  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：20 个 harness_* 工具 + /api/gamedev-harness（run 流转 + BM25 检索 + 骨架生长 + 来源/书架）+ 工作区感知预设绑定')
 }
