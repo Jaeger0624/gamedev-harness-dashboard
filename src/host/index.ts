@@ -26,6 +26,7 @@ import { recall } from './recall.ts'
 import { atomPropose, readScores, verdictPropose, type AtomProposeInput, type VerdictProposeInput } from './grow.ts'
 import { readSources } from './sources.ts'
 import { readBooks } from './books.ts'
+import { setupSessionBootstrap } from './session-bootstrap.ts'
 
 /** Stable cordis plugin name. */
 export const name = 'gamedev-harness-dashboard'
@@ -81,7 +82,7 @@ const projectsTool = defineTool({
 
 const narrativeTool = defineTool({
   name: 'harness_narrative_latest',
-  description: '返回 gamedev-harness 叙事链（memory/narrative-chain.md）最近 n 条记录（每条含日期/标题/全文行）。只读。',
+  description: '返回 gamedev-harness 叙事链（全局链 memory/narrative-chain/_MAIN.md）最近 n 条记录（每条含日期/标题/全文行）。只读。',
   parameters: {
     n: { type: 'integer', description: '返回最近 n 条（默认 3，上限 50）' },
   },
@@ -365,5 +366,11 @@ export function apply(ctx: Context): void {
     }
   }, 'gamedev-harness-dashboard: routes')
 
-  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：20 个 harness_* 工具 + /api/gamedev-harness（run 流转 + BM25 检索 + 骨架生长 + 来源/书架）')
+  // --- 会话启动链（可逆：热重载安全）---
+  ctx.effect(() => {
+    const dispose = setupSessionBootstrap(ctx)
+    return () => dispose()
+  }, 'gamedev-harness-dashboard: session-bootstrap')
+
+  ctx.logger?.info?.('[gamedev-harness-dashboard] 已挂载：20 个 harness_* 工具 + /api/gamedev-harness（run 流转 + BM25 检索 + 骨架生长 + 来源/书架）+ 工作区感知预设绑定')
 }

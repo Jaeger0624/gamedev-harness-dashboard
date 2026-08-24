@@ -12,7 +12,8 @@
  *   packs/<genre>/PACK.md       品类技能包
  *   pipelines/*.md              白盒流水线
  *   projects/<name>/project-profile.json  项目画像（原子覆盖配置）
- *   memory/narrative-chain.md   叙事链（append-only）
+ *   memory/narrative-chain/_MAIN.md   全局叙事链（框架/读书/跨项目；分层 2026-08-23）
+ *   <项目目录>/narrative-chain.md    项目叙事链（项目私有决策史）
  */
 
 import { existsSync } from 'node:fs'
@@ -369,7 +370,7 @@ export async function readStatus(): Promise<StatusResult | FailResult> {
   for (const name of decisionFiles) watched.push(join(root, 'decisions', name))
   for (const name of packNames) watched.push(join(packsDir, name, 'PACK.md'))
   for (const name of projectNames) watched.push(join(projectsDir, name, 'project-profile.json'))
-  watched.push(join(root, 'memory', 'narrative-chain.md'))
+  watched.push(narrativeMainFile(root))
   const recent = (await Promise.all(watched.map(async file => ({
     path: file.slice(root.length + 1).replaceAll('\\', '/'),
     name: file.split(/[\\/]/).pop() ?? file,
@@ -511,8 +512,8 @@ export async function readAtomUsage(): Promise<Record<string, number>> {
     }
   }
 
-  // 2) 叙事链条目「原子使用明细：slug(+1)、…」（按条目标题去重）。
-  const narrativeText = await readText(join(root, 'memory', 'narrative-chain.md'))
+  // 2) 叙事链条目「原子使用明细：slug(+1)、…」（全局链 + 各项目链；按条目标题去重）。
+  const narrativeText = await readText(narrativeMainFile(root))
   if (narrativeText !== null) {
     for (const entry of parseNarrative(narrativeText)) {
       for (const line of entry.lines) {
@@ -630,24 +631,45 @@ async function scanProjectHealth(dir: string, narrativeLastDate: string | null):
   return { runs: runNames.length, latestRun, latestRunDate, stages, missingStages, writebackWarn }
 }
 
+/** 全局叙事链文件（分层后：memory/narrative-chain/_MAIN.md；archive/ 不参与默认检索）。 */
+export function narrativeMainFile(root: string): string {
+  return join(root, 'memory', 'narrative-chain', '_MAIN.md')
+}
+
+/** 项目叙事链文件（项目私有决策史；由 writer 在接入时创建）。 */
+export function narrativeProjectFile(projectDir: string): string {
+  return join(projectDir, 'narrative-chain.md')
+}
+
 /** 叙事链最后一条记录的日期（YYYY-MM-DD），链为空时为 null。 */
 async function readNarrativeLastDate(): Promise<string | null> {
   const root = harnessRoot()
-  const text = await readText(join(root, 'memory', 'narrative-chain.md'))
+  const text = await readText(narrativeMainFile(root))
   if (text === null) return null
   const entries = parseNarrative(text)
   const last = entries[entries.length - 1]
   return last?.date ?? null
 }
 
-/** 叙事链最近 n 条（解析 memory/narrative-chain.md 的 `## 日期 标题` 块）。 */
+/** 全局叙事链最近 n 条（解析 memory/narrative-chain/_MAIN.md 的 `## 日期 标题` 块）。 */
 export async function readNarrative(n: number): Promise<NarrativeResult | FailResult> {
   const root = harnessRoot()
   const guard = guardRoot(root)
   if (guard !== null) return guard
 
-  const text = await readText(join(root, 'memory', 'narrative-chain.md'))
-  if (text === null) return { ok: false, root, error: 'memory/narrative-chain.md 不存在' }
+  const text = await readText(narrativeMainFile(root))
+  if (text === null) return { ok: false, root, error: 'memory/narrative-chain/_MAIN.md 不存在' }
+  const entries = parseNarrative(text)
+  const count = Math.max(0, Math.min(Math.floor(n), entries.length))
+  return { ok: true, root, count, entries: entries.slice(-count) }
+}
+
+/** 项目叙事链最近 n 条（<项目目录>/narrative-chain.md；首 run 前文件已由 writer 创建）。 */
+export async function readProjectNarrative(projectDir: string, n: number): Promise<NarrativeResult | FailResult> {
+  const root = harnessRoot()
+  if (projectDir === '') return { ok: false, root, error: '缺少项目目录' }
+  const text = await readText(narrativeProjectFile(projectDir))
+  if (text === null) return { ok: false, root, error: '项目叙事链不存在: ' + narrativeProjectFile(projectDir) }
   const entries = parseNarrative(text)
   const count = Math.max(0, Math.min(Math.floor(n), entries.length))
   return { ok: true, root, count, entries: entries.slice(-count) }

@@ -44,7 +44,8 @@ DSH（工程平台）                框架 gamedev-harness（方法体系）   
 | `verdicts/*.md` + `_FORMAT.md` | 判据（内容/依据/适用/反面/有效性记录）| _FORMAT.md 条目格式 |
 | `pipelines/*.md` | 阶段/原子/检查点清单（harness_run_start 解析）| 流水线文件格式 |
 | `packs/<genre>/PACK.md` | 品类编排/判据引用 | PACK.md 格式 |
-| `memory/narrative-chain.md` | 叙事链（最近 N 条/回写追加）| 该文件头部声明的格式 |
+| `memory/narrative-chain/_MAIN.md` | 全局叙事链（框架/读书/跨项目；最近 N 条/回写追加——项目 run 决策史不写此处） | 该文件头部声明的格式 |
+| 项目根 `narrative-chain.md` | 项目叙事链（项目私有决策史；项目 run 回写目标，writer 接入时创建） | 该文件头部声明的格式 |
 | `projects/<name>/project-profile.json` | 项目画像（品类/**角色**/覆盖/工作目录）| 项目画像格式 |
 | 项目根 `.gamedev-harness.json` | 接入连接件（项目/目录/角色/active）| 连接件格式 |
 | `skeleton/*/` | 骨架生长状态（三块待生长清单）| 目录内容 |
@@ -56,7 +57,7 @@ DSH（工程平台）                框架 gamedev-harness（方法体系）   
 
 | 目标 | 动作 | 契约 |
 |---|---|---|
-| `memory/narrative-chain.md` | 追加条目（做了什么/决策/搁置/长出/原子明细）| append-only，格式遵守头部声明 |
+| 叙事链（按归属） | 追加条目（做了什么/决策/搁置/长出/原子明细）| append-only；项目 run → 项目根 `narrative-chain.md`；框架/读书/跨项目 → `memory/narrative-chain/_MAIN.md`；格式遵守头部声明 |
 | `verdicts/<id>.md` | 有效性记录表追加行 | append-only |
 | `verdicts/_FORMAT.md` | 判据索引表追加行（harness_verdict_propose）| append-only |
 | `atoms/skills/<slug>.md` | 创建新原子（[候选]）| GOVERNANCE.md 格式 |
@@ -86,6 +87,7 @@ DSH（工程平台）                框架 gamedev-harness（方法体系）   
 - 插件适配的骨架格式基线：**2026-08-22 起**（叙事链条目格式 / 原子 GOVERNANCE / 度量方向信号 / 品类包 / 流水线阶段格式）。
 - 骨架格式变更 → 本契约更新 + 插件小版本跟随；插件不反向定义任何骨架格式。
 - 插件与骨架的演化节拍：框架长什么（方法/流程/判据），插件下一版本适配什么。
+- **2026-08-24 叙事链分层适配（C-06 落地，非破坏）**：叙事链唯一路径变为 `memory/narrative-chain/_MAIN.md`（全局链）+ 项目根 `narrative-chain.md`（项目链，分层 2026-08-23 起）——旧单文件路径废弃；运行期：run_start 叙事链=项目链+全局链各最近 3 条（标来源）；run_writeback 项目 run 写项目链；run_start 骨架注入改为**按需裁剪**（PACK 引用优先 + 每块上限 + 总量上限，2026-08-24 起点治理）并标注 [pack]/[block] 来源；协议模板 v2（§3.7-3.11 挂载纪律/原子执行记录/写作纪律 + 交流规范默认条款 + 内容生命周期落位 + 使用时刻表指引）。
 - **2026-08-23 附加（向后兼容，非破坏）**：原子/判据文件新增可选 `来源` 字段（外部输入沉淀必填）；骨架新增 `sources/` 来源注册表；`atoms/GOVERNANCE.md` 原子新增触发路径扩展（阶段5 或 knowledge-sinking 流水线）。旧条目无来源字段视为 `未标注`，随待办 E-04 回填。插件读面继续按"缺字段容忍"处理此附加。
 - **2026-08-23 面板双轨化（纯读取面落地，无格式变更）**：「生长」tab 重构为来路（sources/ 血缘 + 叙事链时间线）+ 去路（缺口看板按生长轨标注）；新增「读书」tab（书架 = 工作区自动发现 books/<slug>/book.json，簿记边界节）；概览加生长趋势（原子/判据/骨架按文件创建时间 + 叙事链按条目日期，累计折线）。新工具：`harness_sources_list` / `harness_books_list`。
 

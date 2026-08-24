@@ -17,7 +17,7 @@
 
 import { access, appendFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { harnessRoot, readNarrative } from './reader.ts'
+import { harnessRoot, readNarrative, readProjectNarrative } from './reader.ts'
 
 // ------------------------------------------------------------------ shapes
 
@@ -280,13 +280,27 @@ export async function runStart(options: RunStartOptions): Promise<Record<string,
   }
   await mkdir(dir, { recursive: true })
 
-  // 注入包：叙事链最近 3 条 + 品类包 + 亲和度矩阵 + 判据清单。
-  const narrative = await readNarrative(3)
-  const narrativeBrief = narrative.ok ? narrative.entries.map(e => ({ date: e.date, title: e.title })) : []
+  // 注入包：叙事链（项目链 + 全局链各最近 3 条，分层记忆）+ 品类包 + 亲和度矩阵 + 判据/骨架（按需裁剪）。
+  const projectChain = await readProjectNarrative(projectInfo.dir, 3)
+  const globalChain = await readNarrative(3)
+  const narrativeBrief: Array<{ date: string; title: string; source: string }> = [
+    ...(projectChain.ok ? projectChain.entries.map(e => ({ date: e.date, title: e.title, source: '项目链' })) : []),
+    ...(globalChain.ok ? globalChain.entries.map(e => ({ date: e.date, title: e.title, source: '全局链' })) : []),
+  ]
 
   const packText = await readText(join(root, 'packs', projectInfo.genre, 'PACK.md'))
   const affinityText = await readText(join(root, 'atoms', 'metrics', '_genre-affinity.json'))
-  const skeletonBrief = await readSkeletonBrief(root)
+
+  // 骨架注入按需裁剪（2026-08-24：全量 63 条=上下文过载+术语榜样，违背"起点干净"）：
+  // 优先 = PACK 引用的骨架条目（品类相关），其余按块补足，总量上限。
+  const skeletonAll = await readSkeletonBrief(root)
+  const packRefs = new Set<string>()
+  if (packText !== null) {
+    for (const m of packText.matchAll(/`([a-z0-9-]+)`/g)) packRefs.add(m[1])
+  }
+  const skeletonFiles = new Set(skeletonAll.map(s => s.file.split('/').pop()!.replace(/\.md$/, '')))
+  const prefer = [...packRefs].filter(slug => skeletonFiles.has(slug))
+  const skeletonBrief = pickSkeleton(skeletonAll, prefer, { maxPerBlock: 4, maxTotal: 14 })
 
   const verdicts: string[] = []
   if (packText !== null) {
@@ -324,11 +338,12 @@ export async function runStart(options: RunStartOptions): Promise<Record<string,
     mustRead: [
       'AGENTS.md（运行协议）',
       root + '/HARNESS.md（总纲与白盒五原理）',
-      root + '/memory/narrative-chain.md 最近 3 条',
+      root + '/memory/narrative-chain/_MAIN.md 最近 3 条（全局链）',
+      '项目链 <项目目录>/narrative-chain.md 最近 3 条（项目私有决策史）',
       root + '/packs/' + projectInfo.genre + '/PACK.md（品类编排）',
       root + '/pipelines/' + pipelineId + '.md（阶段与原子清单）',
       root + '/projects/' + project + '/project-profile.json（项目画像）',
-      root + '/skeleton/' + '（相关块骨架条目——知识层挂载，见注入包 skeleton 字段）',
+      root + '/skeleton/' + '（相关块骨架条目——按需裁剪，见注入包 skeleton 字段；理解层，不参与判断）',
     ],
     narrative: narrativeBrief,
     pack: packText ?? null,
@@ -343,9 +358,12 @@ export async function runStart(options: RunStartOptions): Promise<Record<string,
   await writeFile(join(dir, 'run-context.md'),
     '# Run 注入上下文快照\n\n- 项目：' + project + '（' + projectInfo.genre + '）\n'
     + '- 任务：' + task + ' ｜ 流水线：' + pipelineId + '\n'
-    + '- 叙事链最近 3 条：\n' + narrativeBrief.map(e => '  - ' + e.date + ' ' + e.title).join('\n') + '\n'
+    + '- 叙事链最近 3 条：\n' + (narrativeBrief.length > 0
+      ? narrativeBrief.map(e => '  - [' + e.source + '] ' + e.date + ' ' + e.title).join('\n')
+      : '  - （无历史——首 run 或链为空）') + '\n'
     + '- 注入判据：' + (verdicts.join('、') || '（无）') + '\n'
-    + '- 注入骨架条目：\n' + (skeletonBrief.length > 0 ? skeletonBrief.map(s => '  - ' + s.block + '/' + s.title).join('\n') : '  - （骨架暂无条目）') + '\n'
+    + '- 注入骨架条目（按需裁剪 ' + skeletonBrief.length + ' 条；PACK 引用优先）：\n'
+    + (skeletonBrief.length > 0 ? skeletonBrief.map(s => '  - [' + s.source + '] ' + s.block + '/' + s.title).join('\n') : '  - （骨架暂无条目）') + '\n'
     + '- 阶段清单：\n' + pipeline.stages.map(s => '  - ' + s.id + ' ' + s.name).join('\n') + '\n',
     'utf8')
 
@@ -477,9 +495,13 @@ export async function runWriteback(locator: RunLocator, input: ReviewInput): Pro
   const done: string[] = []
   const skipped: string[] = []
 
-  // 1) 叙事链追加（append-only，格式见 narrative-chain.md 头部）。
-  const narrativePath = join(root, 'memory', 'narrative-chain.md')
-  const narrativeText = (await readText(narrativePath)) ?? '# 叙事链（narrative-chain）\n'
+  // 1) 叙事链追加（分层：项目 run = 项目链 <项目根>/narrative-chain.md；
+  //    全局链只记框架/读书/跨项目——2026-08-23 分层后，run 决策史不再写全局链）。
+  const pInfo = await projectDir(root, locator.project)
+  const projectRoot = pInfo !== null ? pInfo.dir : found.dir
+  const narrativePath = join(projectRoot, 'narrative-chain.md')
+  const narrativeText = (await readText(narrativePath))
+    ?? '# 叙事链（narrative-chain）· ' + state.project + '\n\n> Append-only 项目链（项目私有决策史；框架/读书/跨项目 → $HARNESS/memory/narrative-chain/_MAIN.md）。\n'
   const date = found.name.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? today()
   const n = input.narrative
   const entry: string[] = []
@@ -592,4 +614,40 @@ async function readSkeletonBrief(root: string): Promise<Array<{ block: string; t
     }
   }
   return out.sort((a, b) => a.block.localeCompare(b.block) || a.file.localeCompare(b.file))
+}
+
+/**
+ * 骨架注入裁剪（2026-08-24 起点治理）：
+ * - prefer（品类包引用的骨架 slug）优先全保留（来源=pack）；
+ * - 其余按块补足到 maxPerBlock，总量封顶 maxTotal（来源=block）。
+ * 裁剪后注入的骨架仅作理解层（解释设计对象），不参与判断——与判据（判断）/原子（动作）分离。
+ */
+function pickSkeleton(
+  all: Array<{ block: string; title: string; file: string }>,
+  prefer: string[],
+  opts: { maxPerBlock: number; maxTotal: number },
+): Array<{ block: string; title: string; file: string; source: string }> {
+  const preferSet = new Set(prefer)
+  const picked: Array<{ block: string; title: string; file: string; source: string }> = []
+  const pickedPerBlock = new Map<string, number>()
+  // 'ok' | 'per-full'（该块已满，换下一块）| 'total-full'（全局已满，停止）
+  const add = (item: { block: string; title: string; file: string }, source: string): 'ok' | 'per-full' | 'total-full' => {
+    const per = pickedPerBlock.get(item.block) ?? 0
+    if (picked.length >= opts.maxTotal) return 'total-full'
+    if (per >= opts.maxPerBlock) return 'per-full'
+    picked.push({ block: item.block, title: item.title, file: item.file, source })
+    pickedPerBlock.set(item.block, per + 1)
+    return 'ok'
+  }
+  for (const item of all) {
+    if (!preferSet.has(item.file.split('/').pop()!.replace(/\.md$/, ''))) continue
+    const r = add(item, 'pack')
+    if (r === 'total-full') break
+  }
+  for (const item of all) {
+    if (preferSet.has(item.file.split('/').pop()!.replace(/\.md$/, ''))) continue
+    const r = add(item, 'block')
+    if (r === 'total-full') break
+  }
+  return picked
 }
