@@ -106,6 +106,8 @@ expect('协议含写作纪律 §3.11', protocol.includes('写作纪律') && prot
 expect('协议含内容生命周期落位', protocol.includes('内容生命周期落位') && protocol.includes('docs/脑暴方案'))
 expect('协议含使用时刻表指引', protocol.includes('使用时刻表'))
 expect('协议含项目链双源注入', protocol.includes('项目链') && protocol.includes('_MAIN.md'))
+expect('协议含流程观察与圈选 §3.12', protocol.includes('流程观察与圈选') && protocol.includes('沉淀验收三问'))
+expect('协议含流程观察类型枚举与格式', protocol.includes('摩擦/失败/被纠正/有效模式') && protocol.includes('流程观察：'))
 
 // ---- 4. runWriteback 写项目链（不写全局链） ----
 const before = readFileSync(join(projDir, 'narrative-chain.md'), 'utf8')
