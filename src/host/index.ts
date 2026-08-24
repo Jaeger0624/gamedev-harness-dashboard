@@ -81,7 +81,7 @@ const projectsTool = defineTool({
 
 const narrativeTool = defineTool({
   name: 'harness_narrative_latest',
-  description: '返回 gamedev-harness 叙事链（memory/narrative-chain.md）最近 n 条记录（每条含日期/标题/全文行）。只读。',
+  description: '返回 gamedev-harness 叙事链（全局链 memory/narrative-chain/_MAIN.md）最近 n 条记录（每条含日期/标题/全文行）。只读。',
   parameters: {
     n: { type: 'integer', description: '返回最近 n 条（默认 3，上限 50）' },
   },

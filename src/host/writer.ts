@@ -86,7 +86,7 @@ harness 不替你思考。它只改变出发时的起点与方向。本协议让
 1. 本文件（运行协议，toolkit 角色）
 2. 本仓库的适配契约（插件的 \`ADAPTER.md\` 或等价契约文档——唯一耦合面）
 3. \`$HARNESS/decisions/_INDEX.md\` + 相关 ADR（架构决策记录：先看以前怎么决策的）
-4. \`$HARNESS/memory/narrative-chain.md\` 最近 3 条（记忆流：上次从哪出发）
+4. \`$HARNESS/memory/narrative-chain/_MAIN.md\` 最近 3 条（记忆流：上次从哪出发）
 5. 代码库状态（git status / 最近提交 / 未提交变更）
 
 **明确不读**：设计流水线、品类包、原子编排（除非任务显式涉及它们）。
@@ -96,7 +96,7 @@ harness 不替你思考。它只改变出发时的起点与方向。本协议让
 1. **版本纪律**：每次变更提交（conventional commits）；全局骨架每次回写后提交
 2. **ADR 记录**：关键决策/翻案/架构取舍 → \`$HARNESS/decisions/<日期>-<主题>.md\`（格式见 _INDEX.md 头部）
 3. **契约维护**：任何骨架格式/流程文件的变化 → 同步更新对应适配契约（如 ADAPTER.md 的版本联动节）
-4. **叙事链回写**：决策摘要/长出的东西 → \`$HARNESS/memory/narrative-chain.md\`（append-only）
+4. **叙事链回写**：决策摘要/长出的东西 → \`$HARNESS/memory/narrative-chain/_MAIN.md\`（append-only；toolkit/框架/读书=全局链）
 5. **明确不适用**：设计判据挂载、检查点义务、减法义务（与 game 角色分界）
 
 ## 4. 骨架缺口登记
